@@ -38,7 +38,7 @@ scripts/export-static-site.mjs               — genera dist/ para GitHub Pages
 scripts/lib/                                 — lógica de parseo/lectura, reutilizable
 scripts/*.mjs                                — CLI para regenerar los datos
 data/                                         — solo diccionario-maria-moliner.sqlite se commitea; el resto son fuentes con copyright (gitignored) o subproductos regenerables
-info/roadmap.md                              — plan detallado, decisiones de diseño, resultados de cada tarea
+AgenticHub/projects/working/ROADMAP.md       — trabajo abierto; el plan largo queda en el historial de git
 ```
 
 ## Regenerar los datos
@@ -58,4 +58,4 @@ node scripts/extract-mm-lucene-to-jsonl.mjs
 node scripts/parse-mm-definitions.mjs
 ```
 
-Cada script acepta `--input`/`--output*` para rutas alternativas y `--limit N` para pruebas rápidas. Ver [info/roadmap.md](info/roadmap.md) para el detalle de qué extrae cada fuente y por qué.
+Cada script acepta `--input`/`--output*` para rutas alternativas y `--limit N` para pruebas rápidas. El detalle de qué extrae cada fuente queda en el historial de git y en el ROADMAP central de AgenticHub.
