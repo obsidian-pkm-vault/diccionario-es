@@ -38,7 +38,7 @@ scripts/export-static-site.mjs               — genera dist/ para GitHub Pages
 scripts/lib/                                 — lógica de parseo/lectura, reutilizable
 scripts/*.mjs                                — CLI para regenerar los datos
 data/                                         — solo diccionario-maria-moliner.sqlite se commitea; el resto son fuentes con copyright (gitignored) o subproductos regenerables
-AgenticHub/projects/working/ROADMAP.md       — trabajo abierto; el plan largo queda en el historial de git
+AgenticHub/workspace-panel/working/ROADMAP.md       — trabajo abierto; el plan largo queda en el historial de git
 ```
 
 ## Regenerar los datos
