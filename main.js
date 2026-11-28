@@ -1,55 +1,14 @@
 // Local dev entry point: talks to server.mjs over /api/*.
-// Rendering logic lives in render.js (shared with main.pages.js).
+// The UI lives in app.js and render.js (shared with main.pages.js).
 
-const searchInput = document.getElementById('searchInput');
-const searchResults = document.getElementById('searchResults');
-
-let debounceTimer = null;
-
-searchInput.addEventListener('input', () => {
-    clearTimeout(debounceTimer);
-    const query = searchInput.value.trim();
-    if (!query) {
-        searchResults.innerHTML = '';
-        return;
-    }
-    debounceTimer = setTimeout(() => runSearch(query), 150);
+startApp({
+    ready: Promise.resolve(),
+    async search(query) {
+        const response = await fetch(`/api/search?q=${encodeURIComponent(query)}`);
+        return response.ok ? response.json() : [];
+    },
+    async entry(entryId) {
+        const response = await fetch(`/api/entry/${entryId}`);
+        return response.ok ? response.json() : null;
+    },
 });
-
-async function runSearch(query) {
-    const response = await fetch(`/api/search?q=${encodeURIComponent(query)}`);
-    const results = await response.json();
-    displayMatchingWords(results);
-}
-
-function searchDictionary() {
-    const query = searchInput.value.trim();
-    if (!query) return;
-    runSearch(query);
-}
-
-function displayMatchingWords(results) {
-    if (results.length === 0) {
-        searchResults.innerHTML = '<p class="no-results">No se encontraron palabras.</p>';
-        return;
-    }
-
-    const listItems = results
-        .map((result) => `<li class="word-item" data-entry-id="${result.id}">${escapeHtml(result.header || result.lemma)}</li>`)
-        .join('');
-    searchResults.innerHTML = `<ul class="search-list">${listItems}</ul>`;
-
-    document.querySelectorAll('.word-item').forEach((item) => {
-        item.addEventListener('click', () => displayWord(Number(item.dataset.entryId)));
-    });
-}
-
-async function displayWord(entryId) {
-    const response = await fetch(`/api/entry/${entryId}`);
-    if (!response.ok) {
-        searchResults.innerHTML = '<p class="no-results">Palabra no encontrada.</p>';
-        return;
-    }
-    const entry = await response.json();
-    searchResults.innerHTML = renderEntry(entry);
-}

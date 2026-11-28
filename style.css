@@ -281,3 +281,90 @@ ul.catalog {
     line-height: 1.6;
     white-space: pre-line;
 }
+
+/* ---------- favorites, history and keyboard ---------- */
+
+.word-item[aria-selected="true"] {
+    background-color: #e8eaf6;
+    border-left-color: #764ba2;
+    outline: 2px solid #667eea;
+    outline-offset: -2px;
+}
+
+.home-section + .home-section {
+    margin-top: 24px;
+}
+
+.home-section h2 {
+    font-size: 1.05em;
+    color: #555;
+    margin: 0 0 4px 0;
+}
+
+.section-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+}
+
+.link-button {
+    background: none;
+    color: #667eea;
+    padding: 4px 8px;
+    margin: 0;
+    font-weight: normal;
+    font-size: 0.9em;
+}
+
+.link-button:hover {
+    background: none;
+    color: #764ba2;
+    text-decoration: underline;
+}
+
+.favorite-button {
+    background: none;
+    color: #b8860b;
+    font-size: 1.6em;
+    line-height: 1;
+    padding: 2px 6px;
+    margin: 0;
+    align-self: center;
+}
+
+.favorite-button:hover {
+    background: none;
+    color: #8b6508;
+}
+
+.favorite-button:focus-visible,
+.link-button:focus-visible,
+button:focus-visible {
+    outline: 2px solid #667eea;
+    outline-offset: 2px;
+}
+
+.hint {
+    color: #666;
+    line-height: 1.8;
+}
+
+kbd {
+    display: inline-block;
+    padding: 1px 6px;
+    border: 1px solid #ccc;
+    border-bottom-width: 2px;
+    border-radius: 4px;
+    background: #f8f9fa;
+    font-family: inherit;
+    font-size: 0.85em;
+}
+
+.visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+}

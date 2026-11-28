@@ -4,7 +4,7 @@
   "type": "module",
   "description": "Frontend-only dependency: sql.js (WASM SQLite) for the static GitHub Pages build. The Node pipeline (scripts/) uses no npm packages, only node:sqlite.",
   "scripts": {
-    "test": "node --test scripts/lib/mm-segmenter.test.mjs"
+    "test": "node --test scripts/lib/mm-segmenter.test.mjs scripts/lib/ui-state.test.mjs"
   },
   "dependencies": {
     "sql.js": "^1.14.1"

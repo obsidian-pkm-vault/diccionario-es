@@ -27,10 +27,17 @@ Genera `dist/` con: el HTML/JS de la variante estática (`index.pages.html` → 
 
 **Nota de exposición:** a diferencia de la versión local, la variante estática publica el contenido completo del diccionario (comprimido) a cualquier visitante público del sitio. La fuente original tiene copyright — confirmar que eso es aceptable antes de activar el deploy en un repo público.
 
+## Uso
+
+Con la búsqueda vacía se ven **Favoritos** y **Recientes** (últimas 30 entradas), guardados en `localStorage` de cada navegador. Cada entrada abierta queda en la URL (`#e=ID`), así que Atrás y los enlaces funcionan.
+
+Teclado: `/` busca · `↑`/`↓` eligen · `Enter` abre · `Esc` vuelve (entrada → resultados → búsqueda vacía) · `f` marca o quita favorito.
+
 ## Estructura
 
 ```
-index.html, main.js, render.js, style.css   — frontend local (server.mjs + /api/*)
+index.html, main.js                         — frontend local: backend que llama a server.mjs (/api/*)
+app.js, ui-state.js, render.js, style.css    — interfaz común: búsqueda, favoritos, historial y teclado
 index.pages.html, main.pages.js,
 browser-sqlite-reader.js                     — frontend estático (GitHub Pages + sql.js), comparte render.js
 server.mjs                                   — servidor local: estáticos + /api/search, /api/entry/:id

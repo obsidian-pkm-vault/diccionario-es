@@ -9,11 +9,13 @@
 <body>
     <div class="container">
         <h1>📚 Diccionario</h1>
-        <input type="text" id="searchInput" placeholder="Buscar una palabra..." autofocus>
+        <input type="text" id="searchInput" placeholder="Buscar una palabra... (/)" role="combobox" aria-controls="searchResults" aria-expanded="true" aria-autocomplete="list" autofocus>
         <button onclick="searchDictionary()">Buscar</button>
         <div id="searchResults"></div>
     </div>
     <script src="render.js"></script>
+    <script src="ui-state.js"></script>
+    <script src="app.js"></script>
     <script src="main.js"></script>
 </body>
 </html>
