@@ -5,7 +5,7 @@ Historial de lo ya resuelto: `info/roadmap.md` (Task 15, Task 16).
 ## Pendiente
 
 - [ ] **Sinónimos Lucene fragmentados** — el campo `sinonimos` de Lucene no tiene delimitador entre frases, así que "armar una bronca" se guarda como 3 sinónimos sueltos (`armar`, `una`, `bronca`) en vez de una frase. El dedup ya está, pero la fragmentación en sí no tiene fix limpio sin delimitador en la fuente — limitación de los datos, no del parser.
-- [ ] **~0.3% de expresiones cortadas mal** — ruido OCR variado: `!` en vez de `.` como fin de frase, `l.` OCR'd de `I.`, puntos dobles. Heurística de `splitExpressions` ya aceptada como imperfecta en ese margen — el corpus original no siempre da una señal limpia.
+- [ ] **Restos OCR no recuperables por regla** — ~102 definiciones con comillas sueltas y ~75 expresiones sin cuerpo: texto truncado (`ADELANTARSE A LOS`), frase cerrada por coma (`A. OXIGENADA, Disolución…`), entradas pegadas o letras confundidas (`verlez`). Necesitan corrección a mano o mejor OCR.
 
 ---
 

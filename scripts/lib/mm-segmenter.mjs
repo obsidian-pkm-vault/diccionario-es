@@ -2,7 +2,7 @@
 // `~` glued to a lowercase word, and the opening quote of an example as `*`.
 // Left alone, the tolerant example pairing below swallows prose between a
 // marker and the next real quote.
-const OPENING_ASTERISK_REGEX = /(:\s*)\*(?=\p{Lu})/gu;
+const OPENING_ASTERISK_REGEX = /(:\s*)\*\s*(?=[\p{Lu}¡¿])/gu;
 // Not after a colon (a lowercase example may start there) and not a single
 // word closed by its own quote (‘ser’).
 const GLUED_MARKER_REGEX = /(?<!:\s*)(?<=^|[\s(«])[“‘’ʻ”~](?=\p{Ll})(?![\p{L}-]+[“”‘’ʻ])/gu;
@@ -13,12 +13,37 @@ export function normalizeOcrMarks(text) {
 
 const EXAMPLE_REGEX =/[“‘’ʻ””’’](.{2,400}?)[“‘’ʻ””’’]/gu;
 
+// What the pairing above leaves behind is OCR damage around an example that
+// follows a colon. Each pattern only fires on text with no quote left in it.
+// The first character may not be `.`: that colon's example was already taken
+// and what follows is the definition going on.
+const NO_QUOTE = '(?![.\\s])[^“”‘’ʻ:=]';
+// Closing quote read as `?` or `°`: `: “Tiene quince abriles?.`
+const MISREAD_CLOSER_REGEX = new RegExp(`(:\\s*)[“‘ʻ](${NO_QUOTE}{2,400}?)\\s*[?°](?=\\.?(?:\\s|$))`, 'gu');
+// Opening quote lost: `: Me han instalado en una habitación”.`
+const ORPHAN_CLOSER_REGEX = new RegExp(`(:\\s*|^—\\s*)(${NO_QUOTE}{2,400}?)[”’](?=\\.?(?:\\s|$))`, 'gu');
+// Example cut off where the OCR text ends: `: “No le admitieron en el sa-`
+// It stops before a trailing synonym (`= Levantar.`), which has its own pass.
+const UNCLOSED_TAIL_REGEX = new RegExp(`(:\\s*)[“‘ʻ](${NO_QUOTE}{2,400}?)[\\s.'’]*(?=\\s=|$)`, 'u');
+
+function rescueExamples(text, examples) {
+  const take = (prefix, inner) => {
+    examples.push(inner.trim().replace(/\.$/u, ''));
+    return prefix.startsWith('—') ? '' : prefix;
+  };
+  return text
+    .replace(MISREAD_CLOSER_REGEX, (match, prefix, inner) => (inner.includes('¿') ? match : take(prefix, inner)))
+    .replace(ORPHAN_CLOSER_REGEX, (match, prefix, inner) => take(prefix, inner))
+    .replace(UNCLOSED_TAIL_REGEX, (match, prefix, inner) => `${take(prefix, inner)}.`);
+}
+
 export function extractExamples(text) {
   const examples = [];
-  const cleaned = text.replace(EXAMPLE_REGEX, (match, inner) => {
+  const paired = text.replace(EXAMPLE_REGEX, (match, inner) => {
     examples.push(inner.trim());
     return '';
   });
+  const cleaned = rescueExamples(paired, examples);
   return {
     text: cleaned.replace(/\s*:\s*(?=\.|$)/gu, '').replace(/\s{2,}/gu, ' ').trim(),
     examples,
@@ -113,7 +138,19 @@ export function splitCatalog(text) {
 const EXPRESSION_START_REGEX = /\/\s+/gu;
 const ABBREVIATED_PHRASE_PREFIX_REGEX = /^\p{Lu}{1,4}\.\s+/u;
 
+// `¡ABAJO!` or `¿QUÉ TAL?` carries no period: the phrase ends at its own
+// closing mark, also across alternatives (`¡VAMOS! o ¡VÁMONOS!`).
+// A period inside (`etc.]`, `CON..!`) is fine unless it ends a sentence.
+const EXCLAMATION_PHRASE_REGEX = /^(?:[¡¿](?:[^!?.]|\.(?!\s+\p{Lu})){1,80}[!?](?:\s+[oO]\s+(?=[¡¿]))?)+/u;
+
 function findPhraseEnd(segment) {
+  const exclamation = segment.match(EXCLAMATION_PHRASE_REGEX);
+  if (exclamation && !/\s[oO]\s+$/u.test(exclamation[0])) {
+    let bodyStart = exclamation[0].length;
+    while (bodyStart < segment.length && /[\s.]/u.test(segment[bodyStart])) bodyStart += 1;
+    return { phrase: exclamation[0].trim(), bodyStart };
+  }
+
   const prefixMatch = segment.match(ABBREVIATED_PHRASE_PREFIX_REGEX);
   let depth = 0;
 
