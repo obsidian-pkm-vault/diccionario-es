@@ -1,5 +1,6 @@
 import {
   extractExamples,
+  normalizeOcrMarks,
   extractSynonyms,
   extractCrossReferencesAsterisk,
   extractCrossReferencesVease,
@@ -52,7 +53,7 @@ function buildSenses(text) {
 }
 
 export function buildEntry(text) {
-  const { text: mainText, expressions } = splitExpressions(text);
+  const { text: mainText, expressions } = splitExpressions(normalizeOcrMarks(text));
 
   return {
     senses: buildSenses(mainText),

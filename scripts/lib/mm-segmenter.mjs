@@ -1,4 +1,17 @@
-const EXAMPLE_REGEX = /[“‘’ʻ””’’](.{2,400}?)[“‘’ʻ””’’]/gu;
+// OCR reads the printed object marker (and some `*` references) as a quote or
+// `~` glued to a lowercase word, and the opening quote of an example as `*`.
+// Left alone, the tolerant example pairing below swallows prose between a
+// marker and the next real quote.
+const OPENING_ASTERISK_REGEX = /(:\s*)\*(?=\p{Lu})/gu;
+// Not after a colon (a lowercase example may start there) and not a single
+// word closed by its own quote (‘ser’).
+const GLUED_MARKER_REGEX = /(?<!:\s*)(?<=^|[\s(«])[“‘’ʻ”~](?=\p{Ll})(?![\p{L}-]+[“”‘’ʻ])/gu;
+
+export function normalizeOcrMarks(text) {
+  return text.replace(OPENING_ASTERISK_REGEX, '$1“').replace(GLUED_MARKER_REGEX, '');
+}
+
+const EXAMPLE_REGEX =/[“‘’ʻ””’’](.{2,400}?)[“‘’ʻ””’’]/gu;
 
 export function extractExamples(text) {
   const examples = [];
