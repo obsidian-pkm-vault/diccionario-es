@@ -14,8 +14,9 @@
             <button onclick="searchDictionary()">Buscar</button>
         </div>
         <div class="filters" role="group" aria-label="Filtros">
-            <label>Categoría <select id="filterClass"><option value="">Todas</option></select></label>
-            <label>Nivel de uso <select id="filterLevel"><option value="">Todos</option></select></label>
+            <label>Categoría <select id="filterClass" data-filter="wordClass"><option value="">Todas</option></select></label>
+            <label>Nivel de uso <select id="filterLevel" data-filter="usageLevel"><option value="">Todos</option></select></label>
+            <label>Materia <select id="filterSubject" data-filter="subject"><option value="">Todas</option></select></label>
         </div>
         <p id="dbStatus" class="db-status">Cargando diccionario (~12 MB, una sola vez)…</p>
         <div id="searchResults"></div>

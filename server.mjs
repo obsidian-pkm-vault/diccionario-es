@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { searchEntries, getEntryDetail } from './scripts/lib/mm-sqlite-reader.mjs';
+import { FILTERS } from './scripts/lib/mm-word-class.mjs';
 
 const PORT = process.env.PORT ? Number(process.env.PORT) : 3000;
 const DB_PATH = path.resolve('data/diccionario-maria-moliner.sqlite');
@@ -31,10 +32,7 @@ function sendJson(res, status, body) {
 
 function handleSearch(res, url) {
   const prefix = (url.searchParams.get('q') ?? '').trim();
-  const filters = {
-    wordClass: url.searchParams.get('categoria') ?? '',
-    usageLevel: url.searchParams.get('nivel') ?? '',
-  };
+  const filters = Object.fromEntries(FILTERS.map(({ key, param }) => [key, url.searchParams.get(param) ?? '']));
   // A filter alone lists its entries alphabetically; searchEntries returns []
   // when there is neither a prefix nor a known filter.
   sendJson(res, 200, searchEntries(db, prefix, SEARCH_LIMIT, filters));

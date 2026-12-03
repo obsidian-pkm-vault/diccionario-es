@@ -51,6 +51,17 @@ export function parseFieldNames(buffer, offset) {
   return { fields, end: pos.value };
 }
 
+// Every stored document of one compound segment (a .cfs buffer).
+export function* readCompoundDocuments(buffer) {
+  const { files } = parseCompoundFileDirectory(buffer);
+  const fnm = files.find((file) => file.name.endsWith('.fnm'));
+  const fdt = files.find((file) => file.name.endsWith('.fdt'));
+  if (!fnm || !fdt) return;
+  const next = files[files.indexOf(fdt) + 1];
+  const { fields } = parseFieldNames(buffer, fnm.offset);
+  yield* readStoredFields(buffer, { start: fdt.offset, end: next ? next.offset : buffer.length, fields });
+}
+
 export function* readStoredFields(buffer, { start, end, fields }) {
   const pos = { value: start };
   while (pos.value < end) {

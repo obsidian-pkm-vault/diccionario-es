@@ -4,8 +4,10 @@
 //
 // Views: home (favorites + recent, empty search), results, entry. The open
 // entry lives in the URL hash (#e=ID), so Back and links work. The filters
-// (category, usage level) live in the query string (?categoria=&nivel=); a
-// filter with an empty search lists its entries alphabetically.
+// (category, usage level, subject) live in the query string
+// (?categoria=&nivel=&materia=); a filter with an empty search lists its
+// entries alphabetically. A search also finds the entry a conjugated or
+// plural form belongs to ("hice" -> hacer).
 //
 // Keys: / focuses search · ↑/↓ move through a list · Enter opens ·
 //       Esc goes back (entry → results → empty search) · f toggles favorite.
@@ -13,44 +15,43 @@
 function startApp(backend) {
     const searchInput = document.getElementById('searchInput');
     const searchResults = document.getElementById('searchResults');
-    const filterClass = document.getElementById('filterClass');
-    const filterLevel = document.getElementById('filterLevel');
     const state = createUiState(browserStorage());
 
     // ---------- filters ----------
 
-    function fillSelect(select, items) {
-        if (!select) return;
+    // One <select data-filter="key"> per entry of FILTERS (word-class.js).
+    const filterControls = FILTERS.map((filter) => ({
+        ...filter,
+        select: document.querySelector(`select[data-filter="${filter.key}"]`),
+    })).filter((control) => control.select);
+
+    for (const { select, items } of filterControls) {
         select.insertAdjacentHTML(
             'beforeend',
             items.map((item) => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.label)}</option>`).join(''),
         );
     }
-    fillSelect(filterClass, WORD_CLASSES);
-    fillSelect(filterLevel, USAGE_LEVELS);
 
     function readFiltersFromUrl() {
         const params = new URLSearchParams(location.search);
-        const pick = (select, value) => {
-            if (select && [...select.options].some((option) => option.value === value)) select.value = value;
-        };
-        pick(filterClass, params.get('categoria') ?? '');
-        pick(filterLevel, params.get('nivel') ?? '');
+        for (const { select, param } of filterControls) {
+            const value = params.get(param) ?? '';
+            if ([...select.options].some((option) => option.value === value)) select.value = value;
+        }
     }
 
     function filters() {
-        return { wordClass: filterClass?.value ?? '', usageLevel: filterLevel?.value ?? '' };
+        return Object.fromEntries(filterControls.map(({ key, select }) => [key, select.value]));
     }
 
-    const hasFilter = () => Boolean(filters().wordClass || filters().usageLevel);
+    const hasFilter = () => filterControls.some(({ select }) => select.value);
 
     function writeFiltersToUrl() {
         const params = new URLSearchParams(location.search);
-        const { wordClass, usageLevel } = filters();
-        if (wordClass) params.set('categoria', wordClass);
-        else params.delete('categoria');
-        if (usageLevel) params.set('nivel', usageLevel);
-        else params.delete('nivel');
+        for (const { select, param } of filterControls) {
+            if (select.value) params.set(param, select.value);
+            else params.delete(param);
+        }
         const query = params.toString();
         history.replaceState(null, '', `${location.pathname}${query ? `?${query}` : ''}${location.hash}`);
     }
@@ -75,7 +76,8 @@ function startApp(backend) {
                 const classes = item.classes?.length
                     ? ` <span class="word-class">${escapeHtml(item.classes.map(wordClassLabel).join(', ').toLowerCase())}</span>`
                     : '';
-                return `<li class="word-item" role="option" id="opt-${id}${i}" data-entry-id="${item.id}" aria-selected="false">${escapeHtml(item.header || item.lemma)}${classes}</li>`;
+                const form = item.form ? ` <span class="via-form">de «${escapeHtml(item.form)}»</span>` : '';
+                return `<li class="word-item" role="option" id="opt-${id}${i}" data-entry-id="${item.id}" aria-selected="false">${escapeHtml(item.header || item.lemma)}${classes}${form}</li>`;
             })
             .join('');
         return `<ul class="search-list" role="listbox">${rows}</ul>`;
@@ -132,7 +134,7 @@ function startApp(backend) {
             : '';
         searchResults.innerHTML = results.length
             ? listHtml(results, { id: 'r' }) + more
-            : '<p class="no-results">No se encontraron palabras.</p>';
+            : `<p class="no-results">No se encontraron palabras${hasFilter() ? ' con estos filtros' : ''}.</p>`;
     }
 
     async function runSearch(query) {
@@ -161,7 +163,10 @@ function startApp(backend) {
         searchInput.value = target;
         await backend.ready;
         const results = await backend.search(target, {});
-        const exact = results.find((item) => bareWord(item.lemma) === target);
+        // An exact lemma first; failing that, the one entry the word is a form
+        // of ("entregarse" -> entregar).
+        const viaForm = results.filter((item) => item.form);
+        const exact = results.find((item) => bareWord(item.lemma) === target) ?? (viaForm.length === 1 ? viaForm[0] : null);
         if (exact) {
             openEntry(exact.id);
             return;
@@ -241,8 +246,8 @@ function startApp(backend) {
         debounceTimer = setTimeout(() => runSearch(query), 150);
     });
 
-    for (const select of [filterClass, filterLevel]) {
-        select?.addEventListener('change', () => {
+    for (const { select } of filterControls) {
+        select.addEventListener('change', () => {
             writeFiltersToUrl();
             if (entryIdFromHash()) history.pushState(null, '', location.pathname + location.search);
             showListForInput();

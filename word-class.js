@@ -1,4 +1,5 @@
-// Grammatical types, their higher categories and usage levels.
+// Grammatical types, their higher categories, usage levels, subject areas
+// and the search filters built on them.
 // Classic browser script (loaded by both index pages) that Node also loads
 // through node:vm: scripts/lib/mm-word-class.mjs re-exports it for the
 // pipeline and the tests, so the rules live in one place.
@@ -72,6 +73,141 @@ const USAGE_LEVEL_ALIASES = {
     jocoso: 'humorístico',
     'argot juvenil': 'argot',
 };
+
+// Subject areas ("epígrafe" in the Lucene index: medicina, marina...). The
+// source mixes full words and abbreviations (Quím, Biol); both map to one id.
+const SUBJECT_IDS = [
+    'aeronáutica', 'agricultura', 'anatomía', 'apicultura', 'arqueología', 'arquitectura', 'arte',
+    'artes gráficas', 'artillería', 'astrología', 'astronomía', 'biología', 'bioquímica', 'botánica',
+    'cantería', 'carpintería', 'caza', 'cetrería', 'científico', 'cinematografía', 'cirugía',
+    'construcción', 'deportes', 'derecho', 'dibujo', 'economía', 'electricidad electrónica',
+    'equitación', 'escultura', 'esgrima', 'farmacia', 'filosofía', 'física', 'fisiología',
+    'fonética fonología', 'fortificación', 'fotografía', 'geografía', 'geología', 'geometría',
+    'gramática', 'heráldica', 'informática', 'lingüística', 'literatura', 'lógica', 'marina',
+    'matemáticas', 'mecánica', 'medicina', 'metalurgia', 'meteorología', 'métrica', 'milicia',
+    'mineralogía', 'minería', 'mitología', 'música', 'óptica', 'pintura', 'psicología psiquiatría',
+    'química', 'radiodifusión', 'tauromaquia', 'técnica', 'teología', 'televisión', 'topografía',
+    'veterinaria', 'zoología',
+];
+
+const SUBJECT_LABELS = {
+    'electricidad electrónica': 'Electricidad y electrónica',
+    'fonética fonología': 'Fonética y fonología',
+    'psicología psiquiatría': 'Psicología y psiquiatría',
+};
+
+const SUBJECTS = SUBJECT_IDS.map((id) => ({
+    id,
+    label: SUBJECT_LABELS[id] ?? id.charAt(0).toUpperCase() + id.slice(1),
+})).sort((a, b) => a.label.localeCompare(b.label, 'es'));
+
+const SUBJECT_ALIASES = {
+    aero: 'aeronáutica', agráf: 'artes gráficas', anat: 'anatomía', arq: 'arquitectura',
+    arqueol: 'arqueología', artill: 'artillería', biol: 'biología', bioquím: 'bioquímica',
+    bot: 'botánica', cant: 'cantería', carp: 'carpintería', cient: 'científico', cine: 'cinematografía',
+    cir: 'cirugía', constr: 'construcción', dep: 'deportes', der: 'derecho', dib: 'dibujo',
+    electr: 'electricidad electrónica', escult: 'escultura', farm: 'farmacia', fil: 'filosofía',
+    fís: 'física', fisiol: 'fisiología', fon: 'fonética fonología', fort: 'fortificación',
+    fot: 'fotografía', geogr: 'geografía', geol: 'geología', gram: 'gramática', inform: 'informática',
+    ling: 'lingüística', liter: 'literatura', lóg: 'lógica', mar: 'marina', mat: 'matemáticas',
+    mec: 'mecánica', med: 'medicina', mil: 'milicia', minerología: 'mineralogía', mit: 'mitología',
+    ópt: 'óptica', pint: 'pintura', quím: 'química', rad: 'radiodifusión', taurom: 'tauromaquia',
+    téc: 'técnica', teol: 'teología', zool: 'zoología',
+};
+
+// The search filters: URL parameter, entries column (a JSON array) and the
+// allowed values. Values are checked against the list before reaching SQL.
+const FILTERS = [
+    { key: 'wordClass', param: 'categoria', column: 'word_classes', items: WORD_CLASSES },
+    { key: 'usageLevel', param: 'nivel', column: 'usage_levels', items: USAGE_LEVELS },
+    { key: 'subject', param: 'materia', column: 'subjects', items: SUBJECTS },
+];
+
+// { wordClass, usageLevel, subject } -> { where: [sql...], params: [...] };
+// unknown values are dropped. Column names come from FILTERS, never from input.
+function filterClause(filters = {}, alias = '') {
+    const where = [];
+    const params = [];
+    for (const filter of FILTERS) {
+        const value = filters[filter.key];
+        if (value && filter.items.some((item) => item.id === value)) {
+            where.push(`${alias}${filter.column} LIKE ?`);
+            params.push(`%"${value}"%`);
+        }
+    }
+    return { where, params };
+}
+
+// The search, shared by both readers, which only run the SQL:
+//   lemma  entries whose lemma starts with the text (and pass the filters)
+//   form   entries the text is an inflected form of ("hice" -> hacer); only
+//          when the database has a forms table and there is text
+// Returns null when there is nothing to search for.
+function searchPlan(text, limit, filters = {}, hasForms = false) {
+    const word = String(text ?? '').trim();
+    const lemmaClause = filterClause(filters);
+    if (word) {
+        lemmaClause.where.unshift('lemma LIKE ?');
+        lemmaClause.params.unshift(`${word}%`);
+    }
+    if (!lemmaClause.where.length) return null;
+    const columns = 'id, lemma, header, word_classes';
+    const plan = {
+        word: word.toLowerCase(),
+        lemma: {
+            sql: `SELECT ${columns} FROM entries WHERE ${lemmaClause.where.join(' AND ')} ORDER BY lemma, id LIMIT ?`,
+            params: [...lemmaClause.params, limit],
+        },
+        form: null,
+    };
+    if (word && hasForms) {
+        const formClause = filterClause(filters, 'e.');
+        const extra = formClause.where.map((sql) => ` AND ${sql}`).join('');
+        plan.form = {
+            sql: `SELECT DISTINCT e.id, e.lemma, e.header, e.word_classes FROM forms f JOIN entries e ON e.lemma = f.lemma WHERE f.form = ?${extra} ORDER BY e.lemma, e.id LIMIT ?`,
+            params: [plan.word, ...formClause.params, limit],
+        };
+    }
+    return plan;
+}
+
+// Rows from searchPlan's queries -> results: entries whose head word is the
+// text itself, then those it is a form of (marked with `form`), then the
+// rest of the prefix matches.
+function mergeSearchResults(plan, lemmaRows, formRows, limit) {
+    const parse = (value) => (value ? JSON.parse(value) : []);
+    const head = (lemma) => lemma.split(',')[0].trim().toLowerCase();
+    const toResult = (row, form) => ({
+        id: row.id,
+        lemma: row.lemma,
+        header: row.header,
+        classes: parse(row.word_classes),
+        ...(form ? { form } : {}),
+    });
+    const exact = lemmaRows.filter((row) => plan.word && head(row.lemma) === plan.word);
+    const ordered = [
+        ...exact.map((row) => toResult(row)),
+        ...formRows.map((row) => toResult(row, plan.word)),
+        ...lemmaRows.filter((row) => !exact.includes(row)).map((row) => toResult(row)),
+    ];
+    const seen = new Set();
+    return ordered.filter((item) => !seen.has(item.id) && seen.add(item.id)).slice(0, limit);
+}
+
+function subjectLabel(id) {
+    return SUBJECTS.find((item) => item.id === id)?.label ?? id;
+}
+
+// Raw epígrafe marks -> subject ids, duplicates removed, order kept.
+function normalizeSubjects(subjects = []) {
+    const out = [];
+    for (const subject of subjects) {
+        const key = String(subject).trim().toLowerCase();
+        const id = SUBJECT_ALIASES[key] ?? key;
+        if (id && !out.includes(id)) out.push(id);
+    }
+    return out;
+}
 
 function typeLabel(type) {
     return TYPE_INFO[type]?.[0] ?? type;

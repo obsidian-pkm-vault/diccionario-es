@@ -3,10 +3,11 @@
 
 startApp({
     ready: Promise.resolve(),
-    async search(query, { wordClass = '', usageLevel = '' } = {}) {
+    async search(query, filters = {}) {
         const params = new URLSearchParams({ q: query });
-        if (wordClass) params.set('categoria', wordClass);
-        if (usageLevel) params.set('nivel', usageLevel);
+        for (const { key, param } of FILTERS) {
+            if (filters[key]) params.set(param, filters[key]);
+        }
         const response = await fetch(`/api/search?${params}`);
         return response.ok ? response.json() : [];
     },

@@ -22,7 +22,8 @@ export function createSchema(db) {
       anagram TEXT,
       archaic INTEGER,
       obsolete INTEGER,
-      synonyms_lucene TEXT
+      synonyms_lucene TEXT,
+      subject_area TEXT
     );
 
     CREATE INDEX IF NOT EXISTS idx_entries_source_id ON entries(source_id);
@@ -91,8 +92,8 @@ export function createWriter(db) {
       `INSERT INTO entries (
         source_id, lemma, types, initial_meta, header, source, start_line, end_line,
         etymology, usage_area, usage_level, part_of_speech, gender, scientific_name, conjugation,
-        usage_notes, headword, anagram, archaic, obsolete, synonyms_lucene
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        usage_notes, headword, anagram, archaic, obsolete, synonyms_lucene, subject_area
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ),
     expression: db.prepare('INSERT INTO expressions (entry_id, phrase) VALUES (?, ?)'),
     sense: db.prepare('INSERT INTO senses (entry_id, expression_id, number, definition) VALUES (?, ?, ?, ?)'),
@@ -149,6 +150,7 @@ export function createWriter(db) {
       enrichment ? Number(enrichment.archaic) : null,
       enrichment ? Number(enrichment.obsolete) : null,
       enrichment?.synonyms ? JSON.stringify(enrichment.synonyms) : null,
+      enrichment?.subjectArea ? JSON.stringify(enrichment.subjectArea) : null,
     );
     const entryId = Number(entryInfo.lastInsertRowid);
 

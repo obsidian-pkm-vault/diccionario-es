@@ -17,7 +17,12 @@ const AT_SENTINEL_REGEX = /^@\s*/u;
 // the English output field name used throughout the rest of the pipeline.
 // catGram is handled separately (see normalizeLuceneRecord) since it needs
 // splitting into a clean grammatical category plus a separate gender field.
-const PIPE_LIST_FIELDS = { etimologia: 'etymology', areaUso: 'usageArea', nivelUso: 'usageLevel' };
+const PIPE_LIST_FIELDS = {
+  etimologia: 'etymology',
+  areaUso: 'usageArea',
+  nivelUso: 'usageLevel',
+  epigrafe: 'subjectArea',
+};
 const BOOLEAN_FIELDS = { antiguo: 'archaic', desuso: 'obsolete' };
 const FREE_TEXT_FIELDS = {
   nombreCientifico: 'scientificName',

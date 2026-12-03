@@ -72,29 +72,22 @@ function getExpressions(db, entryId) {
     }));
 }
 
-// Same WHERE clause as searchQuery() in mm-sqlite-reader.mjs; filters are
-// matched against the known ids from word-class.js before reaching LIKE.
-function searchEntries(db, prefix, limit, { wordClass, usageLevel } = {}) {
-    const where = [];
-    const params = [];
-    if (prefix) {
-        where.push('lemma LIKE ?');
-        params.push(`${prefix}%`);
+const formsTable = new WeakMap();
+
+function hasFormsTable(db) {
+    if (!formsTable.has(db)) {
+        formsTable.set(db, Boolean(queryOne(db, "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'forms'", [])));
     }
-    if (wordClass && WORD_CLASSES.some((item) => item.id === wordClass)) {
-        where.push('word_classes LIKE ?');
-        params.push(`%"${wordClass}"%`);
-    }
-    if (usageLevel && USAGE_LEVELS.some((item) => item.id === usageLevel)) {
-        where.push('usage_levels LIKE ?');
-        params.push(`%"${usageLevel}"%`);
-    }
-    if (!where.length) return [];
-    return queryAll(
-        db,
-        `SELECT id, lemma, header, word_classes FROM entries WHERE ${where.join(' AND ')} ORDER BY lemma LIMIT ?`,
-        [...params, limit],
-    ).map((row) => ({ id: row.id, lemma: row.lemma, header: row.header, classes: parseJsonArray(row.word_classes) }));
+    return formsTable.get(db);
+}
+
+// Plan and merge come from word-class.js, as in mm-sqlite-reader.mjs.
+function searchEntries(db, prefix, limit, filters = {}) {
+    const plan = searchPlan(prefix, limit, filters, hasFormsTable(db));
+    if (!plan) return [];
+    const lemmaRows = queryAll(db, plan.lemma.sql, plan.lemma.params);
+    const formRows = plan.form ? queryAll(db, plan.form.sql, plan.form.params) : [];
+    return mergeSearchResults(plan, lemmaRows, formRows, limit);
 }
 
 function getEntryDetail(db, entryId) {
@@ -108,6 +101,7 @@ function getEntryDetail(db, entryId) {
         types: parseJsonArray(entry.types),
         wordClasses: parseJsonArray(entry.word_classes),
         usageLevels: parseJsonArray(entry.usage_levels),
+        subjects: parseJsonArray(entry.subjects),
         initialMeta: entry.initial_meta,
         header: entry.header,
         source: entry.source,

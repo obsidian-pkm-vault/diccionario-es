@@ -31,7 +31,9 @@ Genera `dist/` con: el HTML/JS de la variante estática (`index.pages.html` → 
 
 Con la búsqueda vacía se ven **Favoritos** y **Recientes** (últimas 30 entradas), guardados en `localStorage` de cada navegador. Cada entrada abierta queda en la URL (`#e=ID`), así que Atrás y los enlaces funcionan.
 
-Filtros: **Categoría** (sustantivo, adjetivo, verbo, adverbio, pronombre, determinante, preposición, conjunción, interjección) y **Nivel de uso** (informal, culto, vulgar…). Funcionan solos o junto con la búsqueda, y se guardan en la URL (`?categoria=verbo&nivel=informal`). Las abreviaturas del diccionario (`tr.`, `prnl.`, `adj.`, `m.`…) se agrupan en esas categorías y la cabecera de la entrada las muestra en palabras ("verbo · transitivo, pronominal"). El 97 % de las entradas tiene categoría; las que no (unas 2.500) son sobre todo afijos (`anglo-`), locuciones y restos de OCR.
+La búsqueda también entiende formas conjugadas y plurales: "hice" lleva a *hacer*, "abandonó" a *abandonar*, "ojos" a *ojo* (53.000 formas del índice `formasBuscar`). El resultado lo indica con «de "hice"». Si un lema tiene varias entradas (homógrafos), la forma las muestra todas.
+
+Filtros: **Categoría** (sustantivo, adjetivo, verbo, adverbio, pronombre, determinante, preposición, conjunción, interjección), **Nivel de uso** (informal, culto, vulgar…) y **Materia** (medicina, marina, botánica, derecho… 70 en total; 15.481 entradas la tienen). Funcionan solos o junto con la búsqueda, y se guardan en la URL (`?categoria=verbo&nivel=informal&materia=medicina`). Las abreviaturas del diccionario (`tr.`, `prnl.`, `adj.`, `m.`…) se agrupan en esas categorías y la cabecera de la entrada las muestra en palabras ("verbo · transitivo, pronominal"). El 97 % de las entradas tiene categoría; las que no (unas 2.500) son sobre todo afijos (`anglo-`), locuciones y restos de OCR.
 
 Sinónimos y "Véase también" son enlaces: abren la entrada si existe o buscan la palabra. **No hay antónimos:** ni el `.txt` OCR ni el índice Lucene los marcan, y el intento heurístico acertaba 0 de 8, así que la tabla `antonyms` queda vacía a propósito.
 
@@ -42,7 +44,7 @@ Teclado: `/` busca · `↑`/`↓` eligen · `Enter` abre · `Esc` vuelve (entrad
 ```
 index.html, main.js                         — frontend local: backend que llama a server.mjs (/api/*)
 app.js, ui-state.js, render.js, style.css    — interfaz común: búsqueda, filtros, favoritos, historial y teclado
-word-class.js                                — categorías, tipos y niveles de uso (lo usan la interfaz y scripts/)
+word-class.js                                — categorías, niveles, materias, filtros y el plan de búsqueda (lo usan la interfaz, los dos lectores y scripts/)
 index.pages.html, main.pages.js,
 browser-sqlite-reader.js                     — frontend estático (GitHub Pages + sql.js), comparte render.js
 server.mjs                                   — servidor local: estáticos + /api/search, /api/entry/:id
@@ -66,11 +68,14 @@ node scripts/extract-mm-txt-to-jsonl.mjs
 # 2. Extrae del índice Lucene (data/Diccionario_Maria_Moliner_3a_ed/Setup/index/todo/) — etymology, usageArea, usageLevel, scientificName, conjugation, etc.
 node scripts/extract-mm-lucene-to-jsonl.mjs
 
-# 3. Combina ambas fuentes (enriquece las entradas del .txt, rellena con las que solo están en Lucene) y escribe el SQLite final
+# 3. Extrae las formas flexionadas (Setup/index/formasBuscar/) — "hice" -> hacer
+node scripts/extract-mm-forms-to-jsonl.mjs
+
+# 4. Combina las fuentes (enriquece las entradas del .txt, rellena con las que solo están en Lucene), añade las formas y escribe el SQLite final
 node scripts/parse-mm-definitions.mjs
 ```
 
-El paso 3 ya rellena las columnas `word_classes` y `usage_levels` que usan los filtros. Para recalcularlas sobre un SQLite ya existente (por ejemplo tras cambiar `word-class.js`), sin las fuentes:
+El paso 4 ya rellena las columnas `word_classes`, `usage_levels` y `subjects` que usan los filtros, y la tabla `forms` si existe el jsonl del paso 3. Para recalcularlas sobre un SQLite ya existente (por ejemplo tras cambiar `word-class.js`), sin las fuentes:
 
 ```sh
 node scripts/add-derived-columns.mjs

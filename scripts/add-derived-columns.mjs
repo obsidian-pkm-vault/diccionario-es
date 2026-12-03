@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Adds or refreshes word_classes and usage_levels in an existing database.
+// Adds or refreshes word_classes, usage_levels and subjects in an existing database.
 // parse-mm-definitions.mjs already runs this; use it alone after changing the
 // rules in word-class.js, without regenerating from the sources.
 //
@@ -16,11 +16,11 @@ function main() {
     { '--db': { key: 'db', parse: resolvePath } },
   );
   const db = new DatabaseSync(options.db);
-  const { entries, classified } = addDerivedColumns(db);
+  const { entries, classified, withSubject } = addDerivedColumns(db);
   db.exec('VACUUM');
   db.close();
   const share = entries ? ((classified / entries) * 100).toFixed(1) : '0';
-  console.log(`Entradas: ${entries}; con categoría: ${classified} (${share} %)`);
+  console.log(`Entradas: ${entries}; con categoría: ${classified} (${share} %); con materia: ${withSubject}`);
   console.log(`SQLite: ${options.db}`);
 }
 

@@ -1,10 +1,12 @@
 // Columns derived from the stored entry fields, for filtering:
 //   word_classes  JSON array of higher categories (sustantivo, verbo...)
 //   usage_levels  JSON array of normalized usage levels (inf -> informal...)
+//   subjects      JSON array of normalized subject areas (Quím -> química...)
 // Derived, not extracted: they are recomputed from types / part_of_speech /
-// gender / usage_level, so they can be added to an existing database without
-// the copyrighted sources. Idempotent.
-import { classifyEntry, normalizeUsageLevels } from './mm-word-class.mjs';
+// gender / usage_level / subject_area, so they can be added to an existing
+// database without the copyrighted sources. A database built before
+// subject_area existed gets empty subjects. Idempotent.
+import { classifyEntry, normalizeUsageLevels, normalizeSubjects } from './mm-word-class.mjs';
 
 const parse = (value) => {
   if (!value) return [];
@@ -21,12 +23,16 @@ function hasColumn(db, table, column) {
 }
 
 export function addDerivedColumns(db) {
-  if (!hasColumn(db, 'entries', 'word_classes')) db.exec('ALTER TABLE entries ADD COLUMN word_classes TEXT');
-  if (!hasColumn(db, 'entries', 'usage_levels')) db.exec('ALTER TABLE entries ADD COLUMN usage_levels TEXT');
+  for (const column of ['word_classes', 'usage_levels', 'subjects']) {
+    if (!hasColumn(db, 'entries', column)) db.exec(`ALTER TABLE entries ADD COLUMN ${column} TEXT`);
+  }
+  const subjectSource = hasColumn(db, 'entries', 'subject_area') ? 'subject_area' : 'NULL AS subject_area';
 
-  const rows = db.prepare('SELECT id, types, part_of_speech, gender, usage_level FROM entries').all();
-  const update = db.prepare('UPDATE entries SET word_classes = ?, usage_levels = ? WHERE id = ?');
-  const counts = { entries: rows.length, classified: 0 };
+  const rows = db
+    .prepare(`SELECT id, types, part_of_speech, gender, usage_level, ${subjectSource} FROM entries`)
+    .all();
+  const update = db.prepare('UPDATE entries SET word_classes = ?, usage_levels = ?, subjects = ? WHERE id = ?');
+  const counts = { entries: rows.length, classified: 0, withSubject: 0 };
 
   db.exec('BEGIN');
   try {
@@ -36,8 +42,15 @@ export function addDerivedColumns(db) {
         partOfSpeech: parse(row.part_of_speech),
         gender: parse(row.gender),
       });
+      const subjects = normalizeSubjects(parse(row.subject_area));
       if (classes.length) counts.classified += 1;
-      update.run(JSON.stringify(classes), JSON.stringify(normalizeUsageLevels(parse(row.usage_level))), row.id);
+      if (subjects.length) counts.withSubject += 1;
+      update.run(
+        JSON.stringify(classes),
+        JSON.stringify(normalizeUsageLevels(parse(row.usage_level))),
+        JSON.stringify(subjects),
+        row.id,
+      );
     }
     db.exec('COMMIT');
   } catch (error) {

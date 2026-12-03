@@ -94,6 +94,7 @@ function renderEnrichment(entry) {
     const groups = [
         [['Género', enrichment.gender?.join(', ')]],
         [
+            ['Materia', entry.subjects?.map((id) => subjectLabel(id).toLowerCase()).join(', ')],
             ['Área de uso', enrichment.usageArea?.join(', ')],
             ['Nivel de uso', levels?.join(', ')],
         ],

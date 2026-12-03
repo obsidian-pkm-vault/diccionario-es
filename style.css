@@ -336,6 +336,14 @@ ul.catalog {
     font-weight: normal;
 }
 
+.via-form {
+    margin-left: 6px;
+    color: #764ba2;
+    font-size: 0.85em;
+    font-weight: normal;
+    font-style: italic;
+}
+
 .word-link {
     background: none;
     color: #4c5fd5;

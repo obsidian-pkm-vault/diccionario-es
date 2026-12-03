@@ -1,4 +1,4 @@
-import { WORD_CLASSES, USAGE_LEVELS } from './mm-word-class.mjs';
+import { searchPlan, mergeSearchResults } from './mm-word-class.mjs';
 
 function parseJsonArray(value) {
   return value ? JSON.parse(value) : [];
@@ -49,42 +49,23 @@ function getExpressions(db, entryId) {
   }));
 }
 
-const WORD_CLASS_IDS = new Set(WORD_CLASSES.map((item) => item.id));
-const USAGE_LEVEL_IDS = new Set(USAGE_LEVELS.map((item) => item.id));
+const formsTable = new WeakMap();
 
-// Builds the WHERE clause shared with browser-sqlite-reader.js. Filters are
-// matched against known ids only, so a value from the URL never reaches LIKE.
-// Returns null when there is nothing to search for.
-export function searchQuery(prefix, limit, { wordClass, usageLevel } = {}) {
-  const where = [];
-  const params = [];
-  if (prefix) {
-    where.push('lemma LIKE ?');
-    params.push(`${prefix}%`);
+function hasFormsTable(db) {
+  if (!formsTable.has(db)) {
+    formsTable.set(db, Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'forms'").get()));
   }
-  if (wordClass && WORD_CLASS_IDS.has(wordClass)) {
-    where.push('word_classes LIKE ?');
-    params.push(`%"${wordClass}"%`);
-  }
-  if (usageLevel && USAGE_LEVEL_IDS.has(usageLevel)) {
-    where.push('usage_levels LIKE ?');
-    params.push(`%"${usageLevel}"%`);
-  }
-  if (!where.length) return null;
-  return {
-    sql: `SELECT id, lemma, header, word_classes FROM entries WHERE ${where.join(' AND ')} ORDER BY lemma LIMIT ?`,
-    params: [...params, limit],
-  };
+  return formsTable.get(db);
 }
 
-function searchRow(row) {
-  return { id: row.id, lemma: row.lemma, header: row.header, classes: parseJsonArray(row.word_classes) };
-}
-
+// The query plan and the merge live in word-class.js, shared with
+// browser-sqlite-reader.js; this only runs the SQL.
 export function searchEntries(db, prefix, limit, filters = {}) {
-  const query = searchQuery(prefix, limit, filters);
-  if (!query) return [];
-  return db.prepare(query.sql).all(...query.params).map(searchRow);
+  const plan = searchPlan(prefix, limit, filters, hasFormsTable(db));
+  if (!plan) return [];
+  const lemmaRows = db.prepare(plan.lemma.sql).all(...plan.lemma.params);
+  const formRows = plan.form ? db.prepare(plan.form.sql).all(...plan.form.params) : [];
+  return mergeSearchResults(plan, lemmaRows, formRows, limit);
 }
 
 export function getEntryDetail(db, entryId) {
@@ -98,6 +79,7 @@ export function getEntryDetail(db, entryId) {
     types: parseJsonArray(entry.types),
     wordClasses: parseJsonArray(entry.word_classes),
     usageLevels: parseJsonArray(entry.usage_levels),
+    subjects: parseJsonArray(entry.subjects),
     initialMeta: entry.initial_meta,
     header: entry.header,
     source: entry.source,
