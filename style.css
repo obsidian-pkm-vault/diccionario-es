@@ -336,6 +336,30 @@ ul.catalog {
     font-weight: normal;
 }
 
+.word-item.word-info {
+    cursor: default;
+    border-left-color: #c5cae9;
+    background-color: #fbfbfd;
+}
+
+.word-item.word-info:hover {
+    transform: none;
+    background-color: #fbfbfd;
+    border-left-color: #c5cae9;
+}
+
+abbr[title] {
+    text-decoration: underline dotted rgba(0, 0, 0, 0.35);
+    text-underline-offset: 2px;
+    cursor: help;
+}
+
+.header-marks {
+    margin: -6px 0 14px 0;
+    color: #666;
+    font-size: 0.95em;
+}
+
 .via-form {
     margin-left: 6px;
     color: #764ba2;

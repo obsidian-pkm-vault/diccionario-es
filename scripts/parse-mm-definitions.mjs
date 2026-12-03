@@ -10,12 +10,14 @@ import { addDerivedColumns } from './lib/mm-derived-columns.mjs';
 import { matchLuceneToTxtEntries } from './lib/mm-lucene-merge.mjs';
 import { writeFormsTable } from './lib/mm-forms.mjs';
 import { writePhrasesTable } from './lib/mm-phrases.mjs';
+import { demonymRows, writeDemonymsTable } from './lib/mm-demonyms.mjs';
 import { parseArgs as parseCliArgs, resolvePath, parseInteger } from './lib/cli-args.mjs';
 
 const DEFAULT_INPUT = path.resolve('data/diccionario-maria-moliner.jsonl');
 const DEFAULT_LUCENE_INPUT = path.resolve('data/diccionario-maria-moliner-lucene.jsonl');
 const DEFAULT_FORMS_INPUT = path.resolve('data/diccionario-maria-moliner-forms.jsonl');
 const DEFAULT_PHRASES_INPUT = path.resolve('data/diccionario-maria-moliner-phrases.jsonl');
+const DEFAULT_DEMONYMS_INPUT = path.resolve('data/diccionario-maria-moliner-demonyms.jsonl');
 const DEFAULT_OUTPUT_JSONL = path.resolve('data/diccionario-maria-moliner-v2.jsonl');
 const DEFAULT_OUTPUT_SQLITE = path.resolve('data/diccionario-maria-moliner.sqlite');
 
@@ -27,6 +29,7 @@ function parseArgs(argv) {
       luceneInput: DEFAULT_LUCENE_INPUT,
       formsInput: DEFAULT_FORMS_INPUT,
       phrasesInput: DEFAULT_PHRASES_INPUT,
+      demonymsInput: DEFAULT_DEMONYMS_INPUT,
       outputJsonl: DEFAULT_OUTPUT_JSONL,
       outputSqlite: DEFAULT_OUTPUT_SQLITE,
       limit: undefined,
@@ -36,6 +39,7 @@ function parseArgs(argv) {
       '--lucene-input': { key: 'luceneInput', parse: resolvePath },
       '--forms-input': { key: 'formsInput', parse: resolvePath },
       '--phrases-input': { key: 'phrasesInput', parse: resolvePath },
+      '--demonyms-input': { key: 'demonymsInput', parse: resolvePath },
       '--output-jsonl': { key: 'outputJsonl', parse: resolvePath },
       '--output-sqlite': { key: 'outputSqlite', parse: resolvePath },
       '--limit': { key: 'limit', parse: parseInteger },
@@ -134,6 +138,15 @@ function main() {
   const phrases = fs.existsSync(options.phrasesInput)
     ? writePhrasesTable(db, readRecords(options.phrasesInput))
     : null;
+  const demonyms = fs.existsSync(options.demonymsInput)
+    ? writeDemonymsTable(
+        db,
+        demonymRows(
+          readRecords(options.demonymsInput).map((record) => record.xml),
+          db.prepare('SELECT lemma FROM entries').all().map((row) => row.lemma),
+        ),
+      )
+    : null;
   db.close();
 
   fs.mkdirSync(path.dirname(options.outputJsonl), { recursive: true });
@@ -143,6 +156,7 @@ function main() {
   console.log(`Entradas nuevas de Lucene (gap-fill): ${gapFill.length}`);
   console.log(forms ? `Formas flexionadas: ${forms.written} de ${forms.pairs}` : 'Formas flexionadas: sin archivo de formas');
   console.log(phrases ? `Expresiones: ${phrases.written} de ${phrases.rows}` : 'Expresiones: sin archivo de expresiones');
+  console.log(demonyms ? `Gentilicios: ${demonyms.rows} filas, ${demonyms.entries} con entrada` : 'Gentilicios: sin archivo de gentilicios');
   console.log(`JSONL: ${options.outputJsonl}`);
   console.log(`SQLite: ${options.outputSqlite}`);
 }

@@ -78,9 +78,20 @@ function startApp(backend) {
                 const classes = item.classes?.length
                     ? ` <span class="word-class">${escapeHtml(item.classes.map(wordClassLabel).join(', ').toLowerCase())}</span>`
                     : '';
-                const via = item.phrase ? `en «${item.phrase}»` : item.form ? `de «${item.form}»` : '';
+                const via = item.phrase ? `en «${item.phrase}»`
+                    : item.form ? `de «${item.form}»`
+                    : item.demonymOf?.length ? `gentilicio de ${item.demonymOf.join('; ')}`
+                    : '';
                 const form = via ? ` <span class="via-form">${escapeHtml(via)}</span>` : '';
-                return `<li class="word-item" role="option" id="opt-${id}${i}" data-entry-id="${item.id}" aria-selected="false">${escapeHtml(item.header || item.lemma)}${classes}${form}</li>`;
+                // The marks after the lemma get their meaning on hover; the
+                // lemma itself is never read as an abbreviation.
+                const header = item.header || item.lemma;
+                const split = header.startsWith(item.lemma) ? item.lemma.length : 0;
+                const headerHtml = escapeHtml(header.slice(0, split)) + abbreviationsHtml(header.slice(split));
+                // A demonym that is not an entry is information only: no entry to open.
+                const target = item.id ? `data-entry-id="${item.id}"` : 'aria-disabled="true"';
+                const kind = item.id ? 'word-item' : 'word-item word-info';
+                return `<li class="${kind}" role="option" id="opt-${id}${i}" ${target} aria-selected="false">${headerHtml}${classes}${form}</li>`;
             })
             .join('');
         return `<ul class="search-list" role="listbox">${rows}</ul>`;
@@ -113,7 +124,7 @@ function startApp(backend) {
         const favorites = state.favorites();
         const history = state.history();
         if (!favorites.length && !history.length) {
-            searchResults.innerHTML = '<p class="hint">Escribe una palabra. Atajos: <kbd>/</kbd> buscar, <kbd>↑</kbd><kbd>↓</kbd> elegir, <kbd>Enter</kbd> abrir, <kbd>Esc</kbd> volver, <kbd>f</kbd> favorito.</p>';
+            searchResults.innerHTML = '<p class="hint">Escribe una palabra. Atajos: <kbd>/</kbd> buscar, <kbd>↑</kbd><kbd>↓</kbd> elegir, <kbd>Enter</kbd> abrir, <kbd>Esc</kbd> volver, <kbd>f</kbd> favorito. Con <kbd>*</kbd> delante busca por terminación: <kbd>*ción</kbd>.</p>';
             return;
         }
         let html = '';
@@ -217,6 +228,7 @@ function startApp(backend) {
     }
 
     function openEntry(entryId) {
+        if (!entryId) return;
         if (entryIdFromHash() === entryId) showEntry(entryId);
         else location.hash = `e=${entryId}`;
     }

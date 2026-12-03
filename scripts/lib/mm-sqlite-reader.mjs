@@ -1,4 +1,4 @@
-import { searchPlan, mergeSearchResults } from './mm-word-class.mjs';
+import { searchPlan, mergeSearchResults, demonymDetailQueries, placeLabel } from './mm-word-class.mjs';
 
 function parseJsonArray(value) {
   return value ? JSON.parse(value) : [];
@@ -61,7 +61,9 @@ function searchTables(db) {
       forms: names.has('forms'),
       phrases: names.has('phrases'),
       sounds: columns.has('sound_key'),
+      reversed: columns.has('reversed_head'),
       formSounds: formColumns.has('sound_key'),
+      demonyms: names.has('demonyms'),
     });
   }
   return tablesCache.get(db);
@@ -73,9 +75,18 @@ export function searchEntries(db, prefix, limit, filters = {}) {
   const plan = searchPlan(prefix, limit, filters, searchTables(db));
   if (!plan) return [];
   const run = (query) => (query ? db.prepare(query.sql).all(...query.params) : []);
-  const rows = { lemma: run(plan.lemma), form: run(plan.form), phrase: run(plan.phrase) };
-  if (!rows.lemma.length && !rows.form.length && !rows.phrase.length) rows.sound = run(plan.sound);
+  const rows = { lemma: run(plan.lemma), form: run(plan.form), phrase: run(plan.phrase), demonym: run(plan.demonym) };
+  if (Object.values(rows).every((list) => !list.length)) rows.sound = run(plan.sound);
   return mergeSearchResults(plan, rows, limit);
+}
+
+function demonymDetail(db, lemma) {
+  if (!searchTables(db).demonyms) return { demonymOf: [], placeDemonyms: [] };
+  const queries = demonymDetailQueries(lemma);
+  return {
+    demonymOf: db.prepare(queries.of.sql).all(...queries.of.params).map(placeLabel),
+    placeDemonyms: db.prepare(queries.for.sql).all(...queries.for.params).map((row) => row.demonym),
+  };
 }
 
 export function getEntryDetail(db, entryId) {
@@ -90,6 +101,7 @@ export function getEntryDetail(db, entryId) {
     wordClasses: parseJsonArray(entry.word_classes),
     usageLevels: parseJsonArray(entry.usage_levels),
     subjects: parseJsonArray(entry.subjects),
+    ...demonymDetail(db, entry.lemma),
     initialMeta: entry.initial_meta,
     header: entry.header,
     source: entry.source,

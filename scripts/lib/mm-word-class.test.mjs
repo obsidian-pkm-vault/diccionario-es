@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
-import { classifyEntry, describeTypes, normalizeUsageLevels, normalizeSubjects, phoneticKey, SUBJECTS, WORD_CLASSES } from './mm-word-class.mjs';
+import { classifyEntry, describeTypes, normalizeUsageLevels, normalizeSubjects, phoneticKey, splitAbbreviations, SUBJECTS, WORD_CLASSES } from './mm-word-class.mjs';
 import { addDerivedColumns } from './mm-derived-columns.mjs';
 import { bareLemma, formPairs, writeFormsTable } from './mm-forms.mjs';
 import { phraseRows, phraseSearchText, writePhrasesTable } from './mm-phrases.mjs';
+import { demonymPairs, demonymRows, writeDemonymsTable } from './mm-demonyms.mjs';
 import { searchEntries, getEntryDetail } from './mm-sqlite-reader.mjs';
 
 test('type abbreviations map to their higher category', () => {
@@ -29,6 +30,47 @@ test('gender alone means a noun, but never overrides a known category', () => {
   assert.deepEqual(classifyEntry({ gender: ['femenino'] }), ['sustantivo']);
   assert.deepEqual(classifyEntry({ partOfSpeech: ['adjetivo'], gender: ['masculino'] }), ['adjetivo']);
   assert.deepEqual(classifyEntry({}), []);
+});
+
+test('entries without type marks are classified by lemma shape or first definition', () => {
+  assert.deepEqual(classifyEntry({ lemma: '-ado, -a', definition: 'Sufijo de participios' }), ['afijo']);
+  assert.deepEqual(classifyEntry({ lemma: 'cuadri-' }), ['afijo']);
+  assert.deepEqual(classifyEntry({ lemma: 'xilo- o -xilo' }), ['afijo']);
+  assert.deepEqual(classifyEntry({ lemma: 'neumato-', definition: 'véase/véanse neum' }), ['afijo']);
+  assert.deepEqual(classifyEntry({ lemma: 'ribo', definition: 'Elemento prefijo correspondiente a ribosa' }), ['afijo']);
+  assert.deepEqual(classifyEntry({ lemma: 'abochornado, -a', definition: 'Participio adjetivo de abochornar' }), ['adjetivo']);
+  assert.deepEqual(classifyEntry({ lemma: 'in extenso', definition: 'Expresión latina que significa por extenso' }), ['locución']);
+  // OCR leftovers before the marker, other languages, exclamations.
+  assert.deepEqual(classifyEntry({ lemma: 'inscripto, -a', definition: 'usado hoy en Participio de inscribir' }), ['adjetivo']);
+  assert.deepEqual(classifyEntry({ lemma: 'à la page', definition: 'Expresión francesa que significa...' }), ['locución']);
+  assert.deepEqual(classifyEntry({ lemma: 'zas', definition: 'Exclamación onomatopéyica' }), ['interjección']);
+  // "Expresión que..." is not a marker.
+  assert.deepEqual(classifyEntry({ lemma: 'repanocha', definition: 'Expresión con que se califica' }), []);
+  // A Latin phrase with a gender is used as a noun; a participle's gender is not.
+  assert.deepEqual(classifyEntry({ lemma: 'ex libris', gender: ['masculino'], definition: 'Expresión latina...' }), ['sustantivo', 'locución']);
+  assert.deepEqual(classifyEntry({ lemma: 'abatido, -a', gender: ['masculino'], definition: 'Participio adjetivo de abatir' }), ['adjetivo']);
+  // Type marks win: an adjective whose definition mentions a participle stays an adjective only.
+  assert.deepEqual(classifyEntry({ types: ['m'], lemma: 'participio', definition: 'Participio...' }), ['sustantivo']);
+  // "acojonado, -a" is not an affix: the hyphen belongs to the feminine ending.
+  assert.deepEqual(classifyEntry({ lemma: 'acojonado, -a' }), []);
+});
+
+test('abbreviations are found with their meaning', () => {
+  const marked = (text, min) => splitAbbreviations(text, min).filter((part) => part.title).map((part) => `${part.text}=${part.title}`);
+  assert.deepEqual(marked('(Arg., Chi.) tr. y prnl.'), ['Arg.=Argentina', 'Chi.=Chile', 'tr.=verbo transitivo', 'prnl.=verbo pronominal']);
+  // Longest first: "n. p." is one mark, not "n." plus "p.".
+  assert.deepEqual(marked('(n. p.) m.'), ['n. p.=nombre propio', 'm.=nombre masculino']);
+  // In running text the short marks are skipped.
+  assert.deepEqual(marked('Medida de 3 m. (inf.)', 4), ['inf.=informal']);
+  // Inside parentheses the short ones count again.
+  assert.deepEqual(marked('(Arg., Ur.) Parar un golpe. Ur.', 4), ['Arg.=Argentina', 'Ur.=Uruguay']);
+  // Capitalized at the start of a sentence, but initials are not marks.
+  assert.deepEqual(marked('Dim. frec. de «tufo». Escrito por M. Moliner.'), ['Dim.=diminutivo', 'frec.=frecuente, frecuentemente']);
+  // Part of a word is not a mark.
+  assert.deepEqual(marked('cantr. Trinidad'), []);
+  // The pieces put back together give the original text.
+  const text = 'abanto 1 (n. calif.; inf.) adj. y n. m.';
+  assert.equal(splitAbbreviations(text).map((part) => part.text).join(''), text);
 });
 
 test('usage levels are normalized and deduplicated', () => {
@@ -230,6 +272,73 @@ test('a search of several words finds the entry of a set phrase', () => {
   assert.deepEqual(results.map((row) => [row.lemma, row.phrase]), [['infierno', 'el quinto infierno']]);
   // One word does not search phrases: "infierno" is a plain lemma search.
   assert.ok(searchEntries(db, 'infierno', 30, {}).every((row) => !row.phrase));
+});
+
+test('a leading * searches by ending, shortest first', () => {
+  const db = formsDb();
+  assert.deepEqual(searchEntries(db, '*ar', 30, {}).map((row) => row.lemma), ['hacer', 'abandonar', 'abarrotar'].filter((l) => l.endsWith('ar')));
+  assert.deepEqual(searchEntries(db, '*ICO', 30, {}).map((row) => row.lemma), ['abanico']);
+  assert.deepEqual(searchEntries(db, '*ar', 30, { usageLevel: 'informal' }).map((row) => row.lemma), ['abarrotar']);
+  // A bare * is no search, unless a filter is set.
+  assert.deepEqual(searchEntries(db, '*', 30, {}), []);
+  assert.equal(searchEntries(db, '*', 30, { wordClass: 'verbo' }).length, 3);
+});
+
+test('derived columns add the lookup indexes', () => {
+  const db = formsDb();
+  const indexes = db.prepare("SELECT name FROM sqlite_master WHERE type = 'index'").all().map((row) => row.name);
+  for (const name of ['idx_senses_lookup', 'idx_expressions_lookup', 'idx_entries_reversed_head', 'idx_entries_sound_key']) {
+    assert.ok(indexes.includes(name), name);
+  }
+});
+
+const CRETA = '<ITEM-GENTILICIOS-TOPONIMOS><GENTILICIO>cretense</GENTILICIO><TOPONIMO><POBLACION>Cretas</POBLACION><LUGAR>Teruel</LUGAR></TOPONIMO><TOPONIMO><POBLACION>Creta</POBLACION><LUGAR>Grecia</LUGAR></TOPONIMO></ITEM-GENTILICIOS-TOPONIMOS>';
+const ABADIANO = '<ITEM-TOPONIMOS-GENTILICIOS><TOPONIMO><POBLACION>Abadiano / Abadiño</POBLACION><LUGAR>Vizcaya</LUGAR></TOPONIMO><GENTILICIO>abadiñarra</GENTILICIO></ITEM-TOPONIMOS-GENTILICIOS>';
+const ABADIA = '<ITEM-GENTILICIOS-TOPONIMOS><GENTILICIO>abadiense</GENTILICIO><TOPONIMO><POBLACION>Abadía</POBLACION><LUGAR>Cáceres</LUGAR></TOPONIMO></ITEM-GENTILICIOS-TOPONIMOS>';
+
+test('demonym items give one pair per demonym and place', () => {
+  assert.deepEqual(demonymPairs(CRETA), [
+    { demonym: 'cretense', place: 'Cretas', region: 'Teruel' },
+    { demonym: 'cretense', place: 'Creta', region: 'Grecia' },
+  ]);
+  // A two-name place is found by either name; the entry lemma is linked by head word.
+  const rows = demonymRows([ABADIANO, ABADIANO, CRETA], ['cretense', 'otra']);
+  assert.deepEqual(rows.filter((row) => row.demonym === 'abadiñarra').map((row) => row.placeKey), ['abadiano', 'abadiño']);
+  assert.equal(rows.find((row) => row.demonym === 'cretense').entryLemma, 'cretense');
+  assert.equal(rows.find((row) => row.demonym === 'abadiñarra').entryLemma, null);
+});
+
+function demonymDb() {
+  const db = formsDb();
+  db.prepare('INSERT INTO entries (id, lemma, header, types) VALUES (?, ?, ?, ?)').run(30, 'cretense', 'cretense adj. y n.', '["adj","n"]');
+  db.prepare('INSERT INTO entries (id, lemma, header, types) VALUES (?, ?, ?, ?)').run(31, 'Creta', 'Creta', '[]');
+  addDerivedColumns(db);
+  writeDemonymsTable(db, demonymRows([CRETA, ABADIANO, ABADIA], db.prepare('SELECT lemma FROM entries').all().map((row) => row.lemma)));
+  return db;
+}
+
+test('a place name lists its demonyms; a demonym without an entry is information only', () => {
+  const db = demonymDb();
+  const byPlace = searchEntries(db, 'abadia', 30, {});
+  assert.deepEqual(byPlace.map((row) => [row.id, row.lemma, row.demonymOf]), [[null, 'abadiense', ['Abadía (Cáceres)']]]);
+  // The place name must match whole: "creta" is Creta, not Cretas. A demonym
+  // that is an entry keeps its id, so it opens.
+  const creta = searchEntries(db, 'creta', 30, {});
+  assert.deepEqual(creta.map((row) => [row.lemma, row.demonymOf ?? null, Boolean(row.id)]), [
+    ['Creta', null, true],
+    ['cretense', ['Creta (Grecia)'], true],
+  ]);
+  // Prefix of a demonym that is not an entry.
+  assert.deepEqual(searchEntries(db, 'abadi', 30, {}).map((row) => row.lemma), ['abadiense', 'abadiñarra']);
+  // Filters leave demonyms out.
+  assert.deepEqual(searchEntries(db, 'creta', 30, { wordClass: 'adjetivo' }).map((row) => row.lemma), []);
+});
+
+test('the entry page knows a demonym\'s places and a place\'s demonyms', () => {
+  const db = demonymDb();
+  assert.deepEqual(getEntryDetail(db, 30).demonymOf, ['Creta (Grecia)', 'Cretas (Teruel)']);
+  assert.deepEqual(getEntryDetail(db, 31).placeDemonyms, ['cretense']);
+  assert.deepEqual(getEntryDetail(db, 1).demonymOf, []);
 });
 
 test('an older database without the optional tables still searches', () => {

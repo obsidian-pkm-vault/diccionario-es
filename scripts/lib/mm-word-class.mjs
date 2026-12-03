@@ -7,7 +7,7 @@ import vm from 'node:vm';
 const source = fs.readFileSync(new URL('../../word-class.js', import.meta.url), 'utf8');
 const context = {};
 vm.runInNewContext(
-    `${source}\nthis.api = { WORD_CLASSES, USAGE_LEVELS, SUBJECTS, FILTERS, classifyEntry, normalizeUsageLevels, normalizeSubjects, filterClause, searchPlan, mergeSearchResults, phoneticKey, headWord, describeTypes, typeLabel };`,
+    `${source}\nthis.api = { WORD_CLASSES, USAGE_LEVELS, SUBJECTS, FILTERS, classifyEntry, normalizeUsageLevels, normalizeSubjects, filterClause, searchPlan, mergeSearchResults, phoneticKey, headWord, foldText, demonymDetailQueries, placeLabel, splitAbbreviations, describeTypes, typeLabel };`,
     context,
 );
 
@@ -27,5 +27,9 @@ export const searchPlan = (text, limit, filters, tables) => plain(context.api.se
 export const mergeSearchResults = (plan, rows, limit) => plain(context.api.mergeSearchResults(plan, plain(rows), limit));
 export const phoneticKey = (text) => context.api.phoneticKey(text);
 export const headWord = (lemma) => context.api.headWord(lemma);
+export const foldText = (text) => context.api.foldText(text);
+export const demonymDetailQueries = (lemma) => plain(context.api.demonymDetailQueries(lemma));
+export const placeLabel = (row) => context.api.placeLabel(row);
+export const splitAbbreviations = (text, minLength) => plain(context.api.splitAbbreviations(text, minLength));
 export const describeTypes = (types, classes) => context.api.describeTypes(types, classes);
 export const typeLabel = (type) => context.api.typeLabel(type);

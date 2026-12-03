@@ -10,6 +10,24 @@ function escapeHtml(text) {
     return div.innerHTML;
 }
 
+// Escaped text with the dictionary's abbreviations ("prnl.", "Hispam.") as
+// <abbr> with their meaning. minLength: see splitAbbreviations in
+// word-class.js (4 skips "m.", "f.", "V." in running text).
+function abbreviationsHtml(text, minLength = 0) {
+    return splitAbbreviations(text, minLength)
+        .map((part) => (part.title
+            ? `<abbr title="${escapeHtml(part.title)}">${escapeHtml(part.text)}</abbr>`
+            : escapeHtml(part.text)))
+        .join('');
+}
+
+// Header marks the entry page shows under the title: region, register,
+// construction ("(Arg., Chi.)", "(inf.)", "(«a, hacia»)"). initialMeta starts
+// with the first sense number, which the senses already show.
+function headerMarks(entry) {
+    return String(entry.initialMeta ?? '').replace(/^\d+\s*/u, '').trim();
+}
+
 // A word from the dictionary's own text (synonym, cross reference) as a link
 // that looks it up; app.js handles clicks on .word-link.
 function wordLinks(words) {
@@ -41,7 +59,7 @@ function renderLeafExtras(leaf) {
 function renderSubsense(subsense) {
     return `
         <li class="subsense">
-            <p>${escapeHtml(subsense.definition)}</p>
+            <p>${abbreviationsHtml(subsense.definition, 4)}</p>
             ${renderLeafExtras(subsense)}
         </li>
     `;
@@ -50,7 +68,7 @@ function renderSubsense(subsense) {
 function renderSense(sense) {
     return `
         <li class="sense">
-            <p><span class="sense-number">${sense.number}.</span> ${escapeHtml(sense.definition)}</p>
+            <p><span class="sense-number">${sense.number}.</span> ${abbreviationsHtml(sense.definition, 4)}</p>
             ${renderLeafExtras(sense)}
             ${sense.subsenses?.length ? `<ul class="subsenses">${sense.subsenses.map(renderSubsense).join('')}</ul>` : ''}
         </li>
@@ -86,8 +104,9 @@ function senseSynonyms(entry) {
 
 // rows: [label, text] or [label, text, html] — html is trusted markup built here.
 function renderEnrichment(entry) {
-    const enrichment = entry.enrichment;
-    if (!enrichment) return '';
+    // Entries that only come from the .txt have no Lucene enrichment, but may
+    // still have subjects or demonym data.
+    const enrichment = entry.enrichment ?? {};
     const shown = senseSynonyms(entry);
     const extraSynonyms = (enrichment.synonymsLucene ?? []).filter((word) => !shown.has(word.toLowerCase()));
     const levels = entry.usageLevels?.length ? entry.usageLevels : enrichment.usageLevel;
@@ -97,6 +116,10 @@ function renderEnrichment(entry) {
             ['Materia', entry.subjects?.map((id) => subjectLabel(id).toLowerCase()).join(', ')],
             ['Área de uso', enrichment.usageArea?.join(', ')],
             ['Nivel de uso', levels?.join(', ')],
+        ],
+        [
+            ['Gentilicio de', entry.demonymOf?.length ? entry.demonymOf.join('; ') : null],
+            ['Gentilicios', entry.placeDemonyms?.length ? entry.placeDemonyms.join(', ') : null, wordLinks(entry.placeDemonyms ?? [])],
         ],
         [['Etimología', enrichment.etymology?.join(', ')]],
         [
@@ -127,12 +150,16 @@ function renderEntry(entry) {
         ? `<span class="word-types" title="${escapeHtml(rawTypes.join('. ') + (rawTypes.length ? '.' : ''))}">${escapeHtml(types)}</span>`
         : '';
 
+    const marks = headerMarks(entry);
+    const marksHtml = marks ? `<p class="header-marks">${abbreviationsHtml(marks)}</p>` : '';
+
     return `
         <div class="word-result">
             <div class="word-header">
                 <h1>${escapeHtml(entry.lemma)}</h1>
                 ${typesHtml}
             </div>
+            ${marksHtml}
             <ol class="senses">${entry.senses.map(renderSense).join('')}</ol>
             ${renderExpressions(entry.expressions)}
             ${renderEnrichment(entry)}
