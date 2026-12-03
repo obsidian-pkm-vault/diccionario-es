@@ -3,7 +3,9 @@
 // main.js talks to server.mjs; main.pages.js queries sql.js in the browser.
 //
 // Views: home (favorites + recent, empty search), results, entry. The open
-// entry lives in the URL hash (#e=ID), so Back and links work.
+// entry lives in the URL hash (#e=ID), so Back and links work. The filters
+// (category, usage level) live in the query string (?categoria=&nivel=); a
+// filter with an empty search lists its entries alphabetically.
 //
 // Keys: / focuses search · ↑/↓ move through a list · Enter opens ·
 //       Esc goes back (entry → results → empty search) · f toggles favorite.
@@ -11,7 +13,49 @@
 function startApp(backend) {
     const searchInput = document.getElementById('searchInput');
     const searchResults = document.getElementById('searchResults');
+    const filterClass = document.getElementById('filterClass');
+    const filterLevel = document.getElementById('filterLevel');
     const state = createUiState(browserStorage());
+
+    // ---------- filters ----------
+
+    function fillSelect(select, items) {
+        if (!select) return;
+        select.insertAdjacentHTML(
+            'beforeend',
+            items.map((item) => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.label)}</option>`).join(''),
+        );
+    }
+    fillSelect(filterClass, WORD_CLASSES);
+    fillSelect(filterLevel, USAGE_LEVELS);
+
+    function readFiltersFromUrl() {
+        const params = new URLSearchParams(location.search);
+        const pick = (select, value) => {
+            if (select && [...select.options].some((option) => option.value === value)) select.value = value;
+        };
+        pick(filterClass, params.get('categoria') ?? '');
+        pick(filterLevel, params.get('nivel') ?? '');
+    }
+
+    function filters() {
+        return { wordClass: filterClass?.value ?? '', usageLevel: filterLevel?.value ?? '' };
+    }
+
+    const hasFilter = () => Boolean(filters().wordClass || filters().usageLevel);
+
+    function writeFiltersToUrl() {
+        const params = new URLSearchParams(location.search);
+        const { wordClass, usageLevel } = filters();
+        if (wordClass) params.set('categoria', wordClass);
+        else params.delete('categoria');
+        if (usageLevel) params.set('nivel', usageLevel);
+        else params.delete('nivel');
+        const query = params.toString();
+        history.replaceState(null, '', `${location.pathname}${query ? `?${query}` : ''}${location.hash}`);
+    }
+
+    readFiltersFromUrl();
 
     let debounceTimer = null;
     let searchSeq = 0;
@@ -27,10 +71,12 @@ function startApp(backend) {
 
     function listHtml(items, { id = '' } = {}) {
         const rows = items
-            .map(
-                (item, i) =>
-                    `<li class="word-item" role="option" id="opt-${id}${i}" data-entry-id="${item.id}" aria-selected="false">${escapeHtml(item.header || item.lemma)}</li>`,
-            )
+            .map((item, i) => {
+                const classes = item.classes?.length
+                    ? ` <span class="word-class">${escapeHtml(item.classes.map(wordClassLabel).join(', ').toLowerCase())}</span>`
+                    : '';
+                return `<li class="word-item" role="option" id="opt-${id}${i}" data-entry-id="${item.id}" aria-selected="false">${escapeHtml(item.header || item.lemma)}${classes}</li>`;
+            })
             .join('');
         return `<ul class="search-list" role="listbox">${rows}</ul>`;
     }
@@ -80,23 +126,49 @@ function startApp(backend) {
     function showResults(results) {
         currentEntry = null;
         resetActive();
+        // Both backends return at most 30 rows; say so when the list is cut.
+        const more = results.length >= 30
+            ? '<p class="hint">Se muestran las 30 primeras por orden alfabético; escribe para acotar.</p>'
+            : '';
         searchResults.innerHTML = results.length
-            ? listHtml(results, { id: 'r' })
+            ? listHtml(results, { id: 'r' }) + more
             : '<p class="no-results">No se encontraron palabras.</p>';
     }
 
     async function runSearch(query) {
         const seq = ++searchSeq;
         await backend.ready;
-        const results = await backend.search(query);
+        const results = await backend.search(query, filters());
         // A slower earlier search must not overwrite a newer one.
         if (seq === searchSeq && !entryIdFromHash()) showResults(results);
     }
 
     function showListForInput() {
         const query = searchInput.value.trim();
-        if (query) runSearch(query);
+        if (query || hasFilter()) runSearch(query);
         else showHome();
+    }
+
+    // "Abandonado, -a" and "Precipitarse" both look up their bare lemma.
+    const bareWord = (word) => word.split(',')[0].trim().toLowerCase();
+
+    // Synonyms and cross references: open the entry when one matches the
+    // word exactly, otherwise list what starts with it. Filters are ignored:
+    // the link names a specific word.
+    async function lookUpWord(word) {
+        const target = bareWord(word);
+        if (!target) return;
+        searchInput.value = target;
+        await backend.ready;
+        const results = await backend.search(target, {});
+        const exact = results.find((item) => bareWord(item.lemma) === target);
+        if (exact) {
+            openEntry(exact.id);
+            return;
+        }
+        if (entryIdFromHash()) history.pushState(null, '', location.pathname + location.search);
+        searchSeq++;
+        showResults(results);
     }
 
     function favoriteButtonHtml(isFavorite) {
@@ -161,7 +233,7 @@ function startApp(backend) {
         clearTimeout(debounceTimer);
         if (entryIdFromHash()) history.pushState(null, '', location.pathname + location.search);
         const query = searchInput.value.trim();
-        if (!query) {
+        if (!query && !hasFilter()) {
             searchSeq++;
             showHome();
             return;
@@ -169,7 +241,20 @@ function startApp(backend) {
         debounceTimer = setTimeout(() => runSearch(query), 150);
     });
 
+    for (const select of [filterClass, filterLevel]) {
+        select?.addEventListener('change', () => {
+            writeFiltersToUrl();
+            if (entryIdFromHash()) history.pushState(null, '', location.pathname + location.search);
+            showListForInput();
+        });
+    }
+
     searchResults.addEventListener('click', (event) => {
+        const link = event.target.closest('.word-link');
+        if (link) {
+            lookUpWord(link.dataset.word);
+            return;
+        }
         const item = event.target.closest('.word-item');
         if (item) openEntry(Number(item.dataset.entryId));
     });
@@ -212,7 +297,7 @@ function startApp(backend) {
     // The button in the page markup.
     window.searchDictionary = () => {
         const items = options();
-        if (searchInput.value.trim()) runSearch(searchInput.value.trim());
+        if (searchInput.value.trim() || hasFilter()) runSearch(searchInput.value.trim());
         else if (items.length) openEntry(Number(items[0].dataset.entryId));
     };
 

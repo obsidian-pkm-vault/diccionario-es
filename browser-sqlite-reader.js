@@ -72,12 +72,29 @@ function getExpressions(db, entryId) {
     }));
 }
 
-function searchEntries(db, prefix, limit) {
+// Same WHERE clause as searchQuery() in mm-sqlite-reader.mjs; filters are
+// matched against the known ids from word-class.js before reaching LIKE.
+function searchEntries(db, prefix, limit, { wordClass, usageLevel } = {}) {
+    const where = [];
+    const params = [];
+    if (prefix) {
+        where.push('lemma LIKE ?');
+        params.push(`${prefix}%`);
+    }
+    if (wordClass && WORD_CLASSES.some((item) => item.id === wordClass)) {
+        where.push('word_classes LIKE ?');
+        params.push(`%"${wordClass}"%`);
+    }
+    if (usageLevel && USAGE_LEVELS.some((item) => item.id === usageLevel)) {
+        where.push('usage_levels LIKE ?');
+        params.push(`%"${usageLevel}"%`);
+    }
+    if (!where.length) return [];
     return queryAll(
         db,
-        'SELECT id, lemma, header FROM entries WHERE lemma LIKE ? ORDER BY lemma LIMIT ?',
-        [`${prefix}%`, limit],
-    ).map((row) => ({ id: row.id, lemma: row.lemma, header: row.header }));
+        `SELECT id, lemma, header, word_classes FROM entries WHERE ${where.join(' AND ')} ORDER BY lemma LIMIT ?`,
+        [...params, limit],
+    ).map((row) => ({ id: row.id, lemma: row.lemma, header: row.header, classes: parseJsonArray(row.word_classes) }));
 }
 
 function getEntryDetail(db, entryId) {
@@ -89,6 +106,8 @@ function getEntryDetail(db, entryId) {
     return {
         lemma: entry.lemma,
         types: parseJsonArray(entry.types),
+        wordClasses: parseJsonArray(entry.word_classes),
+        usageLevels: parseJsonArray(entry.usage_levels),
         initialMeta: entry.initial_meta,
         header: entry.header,
         source: entry.source,

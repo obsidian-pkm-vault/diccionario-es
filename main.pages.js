@@ -35,6 +35,6 @@ ready.catch((error) => {
 
 startApp({
     ready,
-    search: (query) => searchEntries(db, query, SEARCH_LIMIT),
+    search: (query, filters) => searchEntries(db, query, SEARCH_LIMIT, filters),
     entry: (entryId) => getEntryDetail(db, entryId),
 });

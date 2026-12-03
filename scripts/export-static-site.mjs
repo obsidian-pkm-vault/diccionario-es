@@ -36,6 +36,7 @@ function main() {
   copyFile(path.resolve('style.css'), path.join(options.output, 'style.css'));
   copyFile(path.resolve('render.js'), path.join(options.output, 'render.js'));
   copyFile(path.resolve('ui-state.js'), path.join(options.output, 'ui-state.js'));
+  copyFile(path.resolve('word-class.js'), path.join(options.output, 'word-class.js'));
   copyFile(path.resolve('app.js'), path.join(options.output, 'app.js'));
   copyFile(path.resolve('browser-sqlite-reader.js'), path.join(options.output, 'browser-sqlite-reader.js'));
   copyFile(path.resolve('main.pages.js'), path.join(options.output, 'main.js'));

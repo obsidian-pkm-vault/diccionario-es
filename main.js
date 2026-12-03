@@ -3,8 +3,11 @@
 
 startApp({
     ready: Promise.resolve(),
-    async search(query) {
-        const response = await fetch(`/api/search?q=${encodeURIComponent(query)}`);
+    async search(query, { wordClass = '', usageLevel = '' } = {}) {
+        const params = new URLSearchParams({ q: query });
+        if (wordClass) params.set('categoria', wordClass);
+        if (usageLevel) params.set('nivel', usageLevel);
+        const response = await fetch(`/api/search?${params}`);
         return response.ok ? response.json() : [];
     },
     async entry(entryId) {

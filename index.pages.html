@@ -9,12 +9,19 @@
 <body>
     <div class="container">
         <h1>📚 Diccionario</h1>
-        <input type="text" id="searchInput" placeholder="Buscar una palabra... (/)" role="combobox" aria-controls="searchResults" aria-expanded="true" aria-autocomplete="list" autofocus disabled>
-        <button onclick="searchDictionary()">Buscar</button>
+        <div class="search-row">
+            <input type="text" id="searchInput" placeholder="Buscar una palabra... (/)" role="combobox" aria-controls="searchResults" aria-expanded="true" aria-autocomplete="list" autofocus disabled>
+            <button onclick="searchDictionary()">Buscar</button>
+        </div>
+        <div class="filters" role="group" aria-label="Filtros">
+            <label>Categoría <select id="filterClass"><option value="">Todas</option></select></label>
+            <label>Nivel de uso <select id="filterLevel"><option value="">Todos</option></select></label>
+        </div>
         <p id="dbStatus" class="db-status">Cargando diccionario (~12 MB, una sola vez)…</p>
         <div id="searchResults"></div>
     </div>
     <script src="vendor/sql.js/sql-wasm.js"></script>
+    <script src="word-class.js"></script>
     <script src="render.js"></script>
     <script src="ui-state.js"></script>
     <script src="app.js"></script>

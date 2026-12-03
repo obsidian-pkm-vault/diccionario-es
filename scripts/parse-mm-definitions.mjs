@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { buildEntry } from './lib/mm-build-entry.mjs';
 import { createSchema, createWriter } from './lib/mm-sqlite-writer.mjs';
+import { addDerivedColumns } from './lib/mm-derived-columns.mjs';
 import { matchLuceneToTxtEntries } from './lib/mm-lucene-merge.mjs';
 import { parseArgs as parseCliArgs, resolvePath, parseInteger } from './lib/cli-args.mjs';
 
@@ -117,6 +118,7 @@ function main() {
     jsonlLines.push(processEntry(insertEntry, buildGapFillRecord(luceneRecord), luceneRecord));
   }
   db.exec('COMMIT');
+  addDerivedColumns(db);
   db.close();
 
   fs.mkdirSync(path.dirname(options.outputJsonl), { recursive: true });

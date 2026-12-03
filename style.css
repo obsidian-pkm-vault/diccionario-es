@@ -117,7 +117,6 @@ button:hover {
     font-size: 0.9em;
     font-weight: bold;
     display: inline-block;
-    white-space: nowrap;
 }
 
 .word-meta {
@@ -280,6 +279,79 @@ ul.catalog {
     border-top: 1px solid #e0e0e0;
     line-height: 1.6;
     white-space: pre-line;
+}
+
+/* ---------- filters, categories and word links ---------- */
+
+.search-row {
+    display: flex;
+    gap: 10px;
+    margin: 15px 0 10px 0;
+}
+
+.search-row input {
+    flex: 1;
+    min-width: 0;
+    width: auto;
+    margin: 0;
+}
+
+.search-row button {
+    margin: 0;
+    flex-shrink: 0;
+}
+
+.filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 18px;
+    margin: 0 0 4px 0;
+    font-size: 0.92em;
+    color: #555;
+}
+
+.filters label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.filters select {
+    padding: 6px 8px;
+    border: 2px solid #e0e0e0;
+    border-radius: 6px;
+    font: inherit;
+    background: #fff;
+}
+
+.filters select:focus {
+    outline: none;
+    border-color: #667eea;
+}
+
+.word-class {
+    margin-left: 6px;
+    color: #777;
+    font-size: 0.85em;
+    font-weight: normal;
+}
+
+.word-link {
+    background: none;
+    color: #4c5fd5;
+    padding: 0;
+    margin: 0;
+    font: inherit;
+    font-weight: normal;
+    text-decoration: underline;
+    text-decoration-color: rgba(76, 95, 213, 0.35);
+    text-underline-offset: 2px;
+}
+
+.word-link:hover {
+    background: none;
+    color: #764ba2;
+    text-decoration-color: currentColor;
 }
 
 /* ---------- favorites, history and keyboard ---------- */

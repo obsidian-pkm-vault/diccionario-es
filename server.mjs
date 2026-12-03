@@ -16,6 +16,7 @@ const STATIC_FILES = {
   '/main.js': { file: 'main.js', type: 'text/javascript; charset=utf-8' },
   '/render.js': { file: 'render.js', type: 'text/javascript; charset=utf-8' },
   '/ui-state.js': { file: 'ui-state.js', type: 'text/javascript; charset=utf-8' },
+  '/word-class.js': { file: 'word-class.js', type: 'text/javascript; charset=utf-8' },
   '/app.js': { file: 'app.js', type: 'text/javascript; charset=utf-8' },
   '/style.css': { file: 'style.css', type: 'text/css; charset=utf-8' },
 };
@@ -30,8 +31,13 @@ function sendJson(res, status, body) {
 
 function handleSearch(res, url) {
   const prefix = (url.searchParams.get('q') ?? '').trim();
-  if (!prefix) return sendJson(res, 200, []);
-  sendJson(res, 200, searchEntries(db, prefix, SEARCH_LIMIT));
+  const filters = {
+    wordClass: url.searchParams.get('categoria') ?? '',
+    usageLevel: url.searchParams.get('nivel') ?? '',
+  };
+  // A filter alone lists its entries alphabetically; searchEntries returns []
+  // when there is neither a prefix nor a known filter.
+  sendJson(res, 200, searchEntries(db, prefix, SEARCH_LIMIT, filters));
 }
 
 function handleEntry(res, id) {

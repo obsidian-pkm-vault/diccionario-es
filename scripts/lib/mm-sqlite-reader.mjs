@@ -1,3 +1,5 @@
+import { WORD_CLASSES, USAGE_LEVELS } from './mm-word-class.mjs';
+
 function parseJsonArray(value) {
   return value ? JSON.parse(value) : [];
 }
@@ -47,11 +49,42 @@ function getExpressions(db, entryId) {
   }));
 }
 
-export function searchEntries(db, prefix, limit) {
-  return db
-    .prepare('SELECT id, lemma, header FROM entries WHERE lemma LIKE ? ORDER BY lemma LIMIT ?')
-    .all(`${prefix}%`, limit)
-    .map((row) => ({ id: row.id, lemma: row.lemma, header: row.header }));
+const WORD_CLASS_IDS = new Set(WORD_CLASSES.map((item) => item.id));
+const USAGE_LEVEL_IDS = new Set(USAGE_LEVELS.map((item) => item.id));
+
+// Builds the WHERE clause shared with browser-sqlite-reader.js. Filters are
+// matched against known ids only, so a value from the URL never reaches LIKE.
+// Returns null when there is nothing to search for.
+export function searchQuery(prefix, limit, { wordClass, usageLevel } = {}) {
+  const where = [];
+  const params = [];
+  if (prefix) {
+    where.push('lemma LIKE ?');
+    params.push(`${prefix}%`);
+  }
+  if (wordClass && WORD_CLASS_IDS.has(wordClass)) {
+    where.push('word_classes LIKE ?');
+    params.push(`%"${wordClass}"%`);
+  }
+  if (usageLevel && USAGE_LEVEL_IDS.has(usageLevel)) {
+    where.push('usage_levels LIKE ?');
+    params.push(`%"${usageLevel}"%`);
+  }
+  if (!where.length) return null;
+  return {
+    sql: `SELECT id, lemma, header, word_classes FROM entries WHERE ${where.join(' AND ')} ORDER BY lemma LIMIT ?`,
+    params: [...params, limit],
+  };
+}
+
+function searchRow(row) {
+  return { id: row.id, lemma: row.lemma, header: row.header, classes: parseJsonArray(row.word_classes) };
+}
+
+export function searchEntries(db, prefix, limit, filters = {}) {
+  const query = searchQuery(prefix, limit, filters);
+  if (!query) return [];
+  return db.prepare(query.sql).all(...query.params).map(searchRow);
 }
 
 export function getEntryDetail(db, entryId) {
@@ -63,6 +96,8 @@ export function getEntryDetail(db, entryId) {
   return {
     lemma: entry.lemma,
     types: parseJsonArray(entry.types),
+    wordClasses: parseJsonArray(entry.word_classes),
+    usageLevels: parseJsonArray(entry.usage_levels),
     initialMeta: entry.initial_meta,
     header: entry.header,
     source: entry.source,

@@ -31,13 +31,18 @@ Genera `dist/` con: el HTML/JS de la variante estática (`index.pages.html` → 
 
 Con la búsqueda vacía se ven **Favoritos** y **Recientes** (últimas 30 entradas), guardados en `localStorage` de cada navegador. Cada entrada abierta queda en la URL (`#e=ID`), así que Atrás y los enlaces funcionan.
 
+Filtros: **Categoría** (sustantivo, adjetivo, verbo, adverbio, pronombre, determinante, preposición, conjunción, interjección) y **Nivel de uso** (informal, culto, vulgar…). Funcionan solos o junto con la búsqueda, y se guardan en la URL (`?categoria=verbo&nivel=informal`). Las abreviaturas del diccionario (`tr.`, `prnl.`, `adj.`, `m.`…) se agrupan en esas categorías y la cabecera de la entrada las muestra en palabras ("verbo · transitivo, pronominal"). El 97 % de las entradas tiene categoría; las que no (unas 2.500) son sobre todo afijos (`anglo-`), locuciones y restos de OCR.
+
+Sinónimos y "Véase también" son enlaces: abren la entrada si existe o buscan la palabra. **No hay antónimos:** ni el `.txt` OCR ni el índice Lucene los marcan, y el intento heurístico acertaba 0 de 8, así que la tabla `antonyms` queda vacía a propósito.
+
 Teclado: `/` busca · `↑`/`↓` eligen · `Enter` abre · `Esc` vuelve (entrada → resultados → búsqueda vacía) · `f` marca o quita favorito.
 
 ## Estructura
 
 ```
 index.html, main.js                         — frontend local: backend que llama a server.mjs (/api/*)
-app.js, ui-state.js, render.js, style.css    — interfaz común: búsqueda, favoritos, historial y teclado
+app.js, ui-state.js, render.js, style.css    — interfaz común: búsqueda, filtros, favoritos, historial y teclado
+word-class.js                                — categorías, tipos y niveles de uso (lo usan la interfaz y scripts/)
 index.pages.html, main.pages.js,
 browser-sqlite-reader.js                     — frontend estático (GitHub Pages + sql.js), comparte render.js
 server.mjs                                   — servidor local: estáticos + /api/search, /api/entry/:id
@@ -63,6 +68,12 @@ node scripts/extract-mm-lucene-to-jsonl.mjs
 
 # 3. Combina ambas fuentes (enriquece las entradas del .txt, rellena con las que solo están en Lucene) y escribe el SQLite final
 node scripts/parse-mm-definitions.mjs
+```
+
+El paso 3 ya rellena las columnas `word_classes` y `usage_levels` que usan los filtros. Para recalcularlas sobre un SQLite ya existente (por ejemplo tras cambiar `word-class.js`), sin las fuentes:
+
+```sh
+node scripts/add-derived-columns.mjs
 ```
 
 Cada script acepta `--input`/`--output*` para rutas alternativas y `--limit N` para pruebas rápidas. El detalle de qué extrae cada fuente queda en el historial de git y en el ROADMAP central de AgenticHub.
