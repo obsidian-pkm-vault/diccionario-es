@@ -2,11 +2,13 @@
 //   word_classes  JSON array of higher categories (sustantivo, verbo...)
 //   usage_levels  JSON array of normalized usage levels (inf -> informal...)
 //   subjects      JSON array of normalized subject areas (Quím -> química...)
+//   sound_key     spelling-tolerant key of the head word (chamán -> kaman),
+//                 indexed, for "¿quisiste decir...?"
 // Derived, not extracted: they are recomputed from types / part_of_speech /
-// gender / usage_level / subject_area, so they can be added to an existing
+// gender / usage_level / subject_area / lemma, so they can be added to an existing
 // database without the copyrighted sources. A database built before
 // subject_area existed gets empty subjects. Idempotent.
-import { classifyEntry, normalizeUsageLevels, normalizeSubjects } from './mm-word-class.mjs';
+import { classifyEntry, normalizeUsageLevels, normalizeSubjects, phoneticKey, headWord } from './mm-word-class.mjs';
 
 const parse = (value) => {
   if (!value) return [];
@@ -23,15 +25,15 @@ function hasColumn(db, table, column) {
 }
 
 export function addDerivedColumns(db) {
-  for (const column of ['word_classes', 'usage_levels', 'subjects']) {
+  for (const column of ['word_classes', 'usage_levels', 'subjects', 'sound_key']) {
     if (!hasColumn(db, 'entries', column)) db.exec(`ALTER TABLE entries ADD COLUMN ${column} TEXT`);
   }
   const subjectSource = hasColumn(db, 'entries', 'subject_area') ? 'subject_area' : 'NULL AS subject_area';
 
   const rows = db
-    .prepare(`SELECT id, types, part_of_speech, gender, usage_level, ${subjectSource} FROM entries`)
+    .prepare(`SELECT id, lemma, types, part_of_speech, gender, usage_level, ${subjectSource} FROM entries`)
     .all();
-  const update = db.prepare('UPDATE entries SET word_classes = ?, usage_levels = ?, subjects = ? WHERE id = ?');
+  const update = db.prepare('UPDATE entries SET word_classes = ?, usage_levels = ?, subjects = ?, sound_key = ? WHERE id = ?');
   const counts = { entries: rows.length, classified: 0, withSubject: 0 };
 
   db.exec('BEGIN');
@@ -49,6 +51,7 @@ export function addDerivedColumns(db) {
         JSON.stringify(classes),
         JSON.stringify(normalizeUsageLevels(parse(row.usage_level))),
         JSON.stringify(subjects),
+        phoneticKey(headWord(row.lemma)),
         row.id,
       );
     }
@@ -57,5 +60,6 @@ export function addDerivedColumns(db) {
     db.exec('ROLLBACK');
     throw error;
   }
+  db.exec('CREATE INDEX IF NOT EXISTS idx_entries_sound_key ON entries(sound_key)');
   return counts;
 }

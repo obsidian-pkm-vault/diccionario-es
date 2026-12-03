@@ -138,12 +138,43 @@ function filterClause(filters = {}, alias = '') {
     return { where, params };
 }
 
-// The search, shared by both readers, which only run the SQL:
-//   lemma  entries whose lemma starts with the text (and pass the filters)
-//   form   entries the text is an inflected form of ("hice" -> hacer); only
-//          when the database has a forms table and there is text
+// Spelling-tolerant key: words that sound alike in Spanish share it
+// ("chamán", "kaman" -> kaman; "hice", "ise" -> ise). Same rules as the
+// original dictionary's sugerencias index, which it reproduces for 99.9 % of
+// the lemmas; the misses are foreign phrases.
+function phoneticKey(text) {
+    return String(text ?? '')
+        .toLowerCase()
+        .replace(/[áàéèíìóòúù]/gu, (c) => 'aaeeiioouu'['áàéèíìóòúù'.indexOf(c)])
+        .replace(/h/gu, '')
+        .replace(/cc/gu, 'x')
+        .replace(/qu/gu, 'k')
+        .replace(/c(?=[ei])/gu, 's')
+        .replace(/c/gu, 'k')
+        .replace(/z/gu, 's')
+        .replace(/v/gu, 'b')
+        .replace(/ll/gu, 'y')
+        .replace(/g(?=[ei]|$|\s)/gu, 'j')
+        .replace(/x(?![ei])/gu, 's')
+        .replace(/(.)\1+/gu, '$1')
+        .trim();
+}
+
+// "bueno, -a" -> "bueno": the word an entry is looked up by.
+function headWord(lemma) {
+    return String(lemma).split(',')[0].trim().toLowerCase();
+}
+
+// The search, shared by both readers, which only run the SQL. Each query
+// returns entry rows; `tables` says which optional tables the database has.
+//   lemma   entries whose lemma starts with the text (and pass the filters)
+//   form    entries the text is an inflected form of ("hice" -> hacer)
+//   phrase  entries with a set phrase containing the text ("quinto infierno"
+//           -> infierno); only for text of two or more words
+//   sound   entries that sound like the text ("kaman" -> chamán); run only
+//           when the others find nothing
 // Returns null when there is nothing to search for.
-function searchPlan(text, limit, filters = {}, hasForms = false) {
+function searchPlan(text, limit, filters = {}, tables = {}) {
     const word = String(text ?? '').trim();
     const lemmaClause = filterClause(filters);
     if (word) {
@@ -151,45 +182,76 @@ function searchPlan(text, limit, filters = {}, hasForms = false) {
         lemmaClause.params.unshift(`${word}%`);
     }
     if (!lemmaClause.where.length) return null;
-    const columns = 'id, lemma, header, word_classes';
+    const columns = 'e.id, e.lemma, e.header, e.word_classes';
+    const joined = filterClause(filters, 'e.');
+    const extra = joined.where.map((sql) => ` AND ${sql}`).join('');
     const plan = {
         word: word.toLowerCase(),
         lemma: {
-            sql: `SELECT ${columns} FROM entries WHERE ${lemmaClause.where.join(' AND ')} ORDER BY lemma, id LIMIT ?`,
+            sql: `SELECT ${columns} FROM entries e WHERE ${lemmaClause.where.join(' AND ')} ORDER BY e.lemma, e.id LIMIT ?`,
             params: [...lemmaClause.params, limit],
         },
         form: null,
+        phrase: null,
+        sound: null,
     };
-    if (word && hasForms) {
-        const formClause = filterClause(filters, 'e.');
-        const extra = formClause.where.map((sql) => ` AND ${sql}`).join('');
+    if (!word) return plan;
+    if (tables.forms) {
         plan.form = {
-            sql: `SELECT DISTINCT e.id, e.lemma, e.header, e.word_classes FROM forms f JOIN entries e ON e.lemma = f.lemma WHERE f.form = ?${extra} ORDER BY e.lemma, e.id LIMIT ?`,
-            params: [plan.word, ...formClause.params, limit],
+            sql: `SELECT DISTINCT ${columns} FROM forms f JOIN entries e ON e.lemma = f.lemma WHERE f.form = ?${extra} ORDER BY e.lemma, e.id LIMIT ?`,
+            params: [plan.word, ...joined.params, limit],
+        };
+    }
+    if (tables.phrases && /\s/u.test(word)) {
+        plan.phrase = {
+            sql: `SELECT ${columns}, p.phrase FROM phrases p JOIN entries e ON e.lemma = p.lemma WHERE p.search LIKE ?${extra} ORDER BY length(p.phrase), e.lemma, e.id LIMIT ?`,
+            params: [`%${plan.word}%`, ...joined.params, limit],
+        };
+    }
+    const key = phoneticKey(word);
+    if (tables.sounds && key.length >= 3) {
+        // Lemmas with the same key first, then forms with it ("ise" -> hice
+        // -> hacer), then lemmas whose key starts with it. BETWEEN uses the index.
+        const ranked = `SELECT ${columns}, NULL AS form, CASE WHEN e.sound_key = ? THEN 0 ELSE 2 END AS rank FROM entries e WHERE e.sound_key BETWEEN ? AND ?${extra}`;
+        const forms = tables.formSounds
+            ? ` UNION ALL SELECT ${columns}, f.form AS form, 1 AS rank FROM forms f JOIN entries e ON e.lemma = f.lemma WHERE f.sound_key = ?${extra}`
+            : '';
+        plan.sound = {
+            sql: `SELECT id, lemma, header, word_classes, form FROM (${ranked}${forms}) ORDER BY rank, length(lemma), lemma LIMIT ?`,
+            params: [
+                key, key, `${key}￿`, ...joined.params,
+                ...(tables.formSounds ? [key, ...joined.params] : []),
+                Math.min(limit, 8),
+            ],
         };
     }
     return plan;
 }
 
-// Rows from searchPlan's queries -> results: entries whose head word is the
-// text itself, then those it is a form of (marked with `form`), then the
-// rest of the prefix matches.
-function mergeSearchResults(plan, lemmaRows, formRows, limit) {
+// Rows from searchPlan's queries ({ lemma, form, phrase, sound }) -> results:
+// entries whose head word is the text itself, then set phrases (marked with
+// `phrase`), then entries the text is a form of (`form`), then the rest of
+// the prefix matches. Sound-alikes (`suggestion`) only fill an empty list.
+function mergeSearchResults(plan, rows, limit) {
     const parse = (value) => (value ? JSON.parse(value) : []);
-    const head = (lemma) => lemma.split(',')[0].trim().toLowerCase();
-    const toResult = (row, form) => ({
+    const toResult = (row, extra = {}) => ({
         id: row.id,
         lemma: row.lemma,
         header: row.header,
         classes: parse(row.word_classes),
-        ...(form ? { form } : {}),
+        ...extra,
     });
-    const exact = lemmaRows.filter((row) => plan.word && head(row.lemma) === plan.word);
-    const ordered = [
+    const lemmaRows = rows.lemma ?? [];
+    const exact = lemmaRows.filter((row) => plan.word && headWord(row.lemma) === plan.word);
+    let ordered = [
         ...exact.map((row) => toResult(row)),
-        ...formRows.map((row) => toResult(row, plan.word)),
+        ...(rows.phrase ?? []).map((row) => toResult(row, { phrase: row.phrase })),
+        ...(rows.form ?? []).map((row) => toResult(row, { form: plan.word })),
         ...lemmaRows.filter((row) => !exact.includes(row)).map((row) => toResult(row)),
     ];
+    if (!ordered.length) {
+        ordered = (rows.sound ?? []).map((row) => toResult(row, { suggestion: true, ...(row.form ? { form: row.form } : {}) }));
+    }
     const seen = new Set();
     return ordered.filter((item) => !seen.has(item.id) && seen.add(item.id)).slice(0, limit);
 }

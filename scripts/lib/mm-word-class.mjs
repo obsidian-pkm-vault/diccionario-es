@@ -7,7 +7,7 @@ import vm from 'node:vm';
 const source = fs.readFileSync(new URL('../../word-class.js', import.meta.url), 'utf8');
 const context = {};
 vm.runInNewContext(
-    `${source}\nthis.api = { WORD_CLASSES, USAGE_LEVELS, SUBJECTS, FILTERS, classifyEntry, normalizeUsageLevels, normalizeSubjects, filterClause, searchPlan, mergeSearchResults, describeTypes, typeLabel };`,
+    `${source}\nthis.api = { WORD_CLASSES, USAGE_LEVELS, SUBJECTS, FILTERS, classifyEntry, normalizeUsageLevels, normalizeSubjects, filterClause, searchPlan, mergeSearchResults, phoneticKey, headWord, describeTypes, typeLabel };`,
     context,
 );
 
@@ -23,8 +23,9 @@ export const SUBJECTS = plain(context.api.SUBJECTS);
 export const FILTERS = plain(context.api.FILTERS);
 export const normalizeSubjects = (subjects) => plain(context.api.normalizeSubjects(subjects));
 export const filterClause = (filters, alias) => plain(context.api.filterClause(filters, alias));
-export const searchPlan = (text, limit, filters, hasForms) => plain(context.api.searchPlan(text, limit, filters, hasForms));
-export const mergeSearchResults = (plan, lemmaRows, formRows, limit) =>
-  plain(context.api.mergeSearchResults(plan, plain(lemmaRows), plain(formRows), limit));
+export const searchPlan = (text, limit, filters, tables) => plain(context.api.searchPlan(text, limit, filters, tables));
+export const mergeSearchResults = (plan, rows, limit) => plain(context.api.mergeSearchResults(plan, plain(rows), limit));
+export const phoneticKey = (text) => context.api.phoneticKey(text);
+export const headWord = (lemma) => context.api.headWord(lemma);
 export const describeTypes = (types, classes) => context.api.describeTypes(types, classes);
 export const typeLabel = (type) => context.api.typeLabel(type);

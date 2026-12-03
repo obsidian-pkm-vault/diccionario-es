@@ -49,23 +49,33 @@ function getExpressions(db, entryId) {
   }));
 }
 
-const formsTable = new WeakMap();
+const tablesCache = new WeakMap();
 
-function hasFormsTable(db) {
-  if (!formsTable.has(db)) {
-    formsTable.set(db, Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'forms'").get()));
+// Which optional search tables this database has (older ones lack them).
+function searchTables(db) {
+  if (!tablesCache.has(db)) {
+    const names = new Set(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((row) => row.name));
+    const columns = new Set(db.prepare('PRAGMA table_info(entries)').all().map((row) => row.name));
+    const formColumns = names.has('forms') ? new Set(db.prepare('PRAGMA table_info(forms)').all().map((row) => row.name)) : new Set();
+    tablesCache.set(db, {
+      forms: names.has('forms'),
+      phrases: names.has('phrases'),
+      sounds: columns.has('sound_key'),
+      formSounds: formColumns.has('sound_key'),
+    });
   }
-  return formsTable.get(db);
+  return tablesCache.get(db);
 }
 
 // The query plan and the merge live in word-class.js, shared with
 // browser-sqlite-reader.js; this only runs the SQL.
 export function searchEntries(db, prefix, limit, filters = {}) {
-  const plan = searchPlan(prefix, limit, filters, hasFormsTable(db));
+  const plan = searchPlan(prefix, limit, filters, searchTables(db));
   if (!plan) return [];
-  const lemmaRows = db.prepare(plan.lemma.sql).all(...plan.lemma.params);
-  const formRows = plan.form ? db.prepare(plan.form.sql).all(...plan.form.params) : [];
-  return mergeSearchResults(plan, lemmaRows, formRows, limit);
+  const run = (query) => (query ? db.prepare(query.sql).all(...query.params) : []);
+  const rows = { lemma: run(plan.lemma), form: run(plan.form), phrase: run(plan.phrase) };
+  if (!rows.lemma.length && !rows.form.length && !rows.phrase.length) rows.sound = run(plan.sound);
+  return mergeSearchResults(plan, rows, limit);
 }
 
 export function getEntryDetail(db, entryId) {

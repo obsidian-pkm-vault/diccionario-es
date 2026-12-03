@@ -72,22 +72,32 @@ function getExpressions(db, entryId) {
     }));
 }
 
-const formsTable = new WeakMap();
+const tablesCache = new WeakMap();
 
-function hasFormsTable(db) {
-    if (!formsTable.has(db)) {
-        formsTable.set(db, Boolean(queryOne(db, "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'forms'", [])));
+// Which optional search tables this database has (older ones lack them).
+function searchTables(db) {
+    if (!tablesCache.has(db)) {
+        const names = new Set(queryAll(db, "SELECT name FROM sqlite_master WHERE type = 'table'", []).map((row) => row.name));
+        const columns = new Set(queryAll(db, 'PRAGMA table_info(entries)', []).map((row) => row.name));
+        const formColumns = names.has('forms') ? new Set(queryAll(db, 'PRAGMA table_info(forms)', []).map((row) => row.name)) : new Set();
+        tablesCache.set(db, {
+            forms: names.has('forms'),
+            phrases: names.has('phrases'),
+            sounds: columns.has('sound_key'),
+            formSounds: formColumns.has('sound_key'),
+        });
     }
-    return formsTable.get(db);
+    return tablesCache.get(db);
 }
 
 // Plan and merge come from word-class.js, as in mm-sqlite-reader.mjs.
 function searchEntries(db, prefix, limit, filters = {}) {
-    const plan = searchPlan(prefix, limit, filters, hasFormsTable(db));
+    const plan = searchPlan(prefix, limit, filters, searchTables(db));
     if (!plan) return [];
-    const lemmaRows = queryAll(db, plan.lemma.sql, plan.lemma.params);
-    const formRows = plan.form ? queryAll(db, plan.form.sql, plan.form.params) : [];
-    return mergeSearchResults(plan, lemmaRows, formRows, limit);
+    const run = (query) => (query ? queryAll(db, query.sql, query.params) : []);
+    const rows = { lemma: run(plan.lemma), form: run(plan.form), phrase: run(plan.phrase) };
+    if (!rows.lemma.length && !rows.form.length && !rows.phrase.length) rows.sound = run(plan.sound);
+    return mergeSearchResults(plan, rows, limit);
 }
 
 function getEntryDetail(db, entryId) {

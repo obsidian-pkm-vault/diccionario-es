@@ -9,11 +9,13 @@ import { createSchema, createWriter } from './lib/mm-sqlite-writer.mjs';
 import { addDerivedColumns } from './lib/mm-derived-columns.mjs';
 import { matchLuceneToTxtEntries } from './lib/mm-lucene-merge.mjs';
 import { writeFormsTable } from './lib/mm-forms.mjs';
+import { writePhrasesTable } from './lib/mm-phrases.mjs';
 import { parseArgs as parseCliArgs, resolvePath, parseInteger } from './lib/cli-args.mjs';
 
 const DEFAULT_INPUT = path.resolve('data/diccionario-maria-moliner.jsonl');
 const DEFAULT_LUCENE_INPUT = path.resolve('data/diccionario-maria-moliner-lucene.jsonl');
 const DEFAULT_FORMS_INPUT = path.resolve('data/diccionario-maria-moliner-forms.jsonl');
+const DEFAULT_PHRASES_INPUT = path.resolve('data/diccionario-maria-moliner-phrases.jsonl');
 const DEFAULT_OUTPUT_JSONL = path.resolve('data/diccionario-maria-moliner-v2.jsonl');
 const DEFAULT_OUTPUT_SQLITE = path.resolve('data/diccionario-maria-moliner.sqlite');
 
@@ -24,6 +26,7 @@ function parseArgs(argv) {
       input: DEFAULT_INPUT,
       luceneInput: DEFAULT_LUCENE_INPUT,
       formsInput: DEFAULT_FORMS_INPUT,
+      phrasesInput: DEFAULT_PHRASES_INPUT,
       outputJsonl: DEFAULT_OUTPUT_JSONL,
       outputSqlite: DEFAULT_OUTPUT_SQLITE,
       limit: undefined,
@@ -32,6 +35,7 @@ function parseArgs(argv) {
       '--input': { key: 'input', parse: resolvePath },
       '--lucene-input': { key: 'luceneInput', parse: resolvePath },
       '--forms-input': { key: 'formsInput', parse: resolvePath },
+      '--phrases-input': { key: 'phrasesInput', parse: resolvePath },
       '--output-jsonl': { key: 'outputJsonl', parse: resolvePath },
       '--output-sqlite': { key: 'outputSqlite', parse: resolvePath },
       '--limit': { key: 'limit', parse: parseInteger },
@@ -127,6 +131,9 @@ function main() {
   const forms = fs.existsSync(options.formsInput)
     ? writeFormsTable(db, readRecords(options.formsInput))
     : null;
+  const phrases = fs.existsSync(options.phrasesInput)
+    ? writePhrasesTable(db, readRecords(options.phrasesInput))
+    : null;
   db.close();
 
   fs.mkdirSync(path.dirname(options.outputJsonl), { recursive: true });
@@ -135,6 +142,7 @@ function main() {
   console.log(`Entradas .txt procesadas: ${records.length} (${enrichments.filter(Boolean).length} enriquecidas con Lucene)`);
   console.log(`Entradas nuevas de Lucene (gap-fill): ${gapFill.length}`);
   console.log(forms ? `Formas flexionadas: ${forms.written} de ${forms.pairs}` : 'Formas flexionadas: sin archivo de formas');
+  console.log(phrases ? `Expresiones: ${phrases.written} de ${phrases.rows}` : 'Expresiones: sin archivo de expresiones');
   console.log(`JSONL: ${options.outputJsonl}`);
   console.log(`SQLite: ${options.outputSqlite}`);
 }

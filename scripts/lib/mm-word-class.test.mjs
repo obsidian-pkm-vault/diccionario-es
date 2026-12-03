@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
-import { classifyEntry, describeTypes, normalizeUsageLevels, normalizeSubjects, SUBJECTS, WORD_CLASSES } from './mm-word-class.mjs';
+import { classifyEntry, describeTypes, normalizeUsageLevels, normalizeSubjects, phoneticKey, SUBJECTS, WORD_CLASSES } from './mm-word-class.mjs';
 import { addDerivedColumns } from './mm-derived-columns.mjs';
 import { bareLemma, formPairs, writeFormsTable } from './mm-forms.mjs';
+import { phraseRows, phraseSearchText, writePhrasesTable } from './mm-phrases.mjs';
 import { searchEntries, getEntryDetail } from './mm-sqlite-reader.mjs';
 
 test('type abbreviations map to their higher category', () => {
@@ -168,4 +169,72 @@ test('filters also apply to form matches', () => {
 
 test('the result limit holds when forms are added', () => {
   assert.equal(searchEntries(formsDb(), 'hice', 2, {}).length, 2);
+});
+
+test('the phonetic key matches words that sound alike', () => {
+  // Pairs taken from the original sugerencias index.
+  assert.equal(phoneticKey('chamán'), 'kaman');
+  assert.equal(phoneticKey('cigarrería'), 'sigareria');
+  assert.equal(phoneticKey('reequilibrar'), 'rekilibrar');
+  assert.equal(phoneticKey('infraccionar'), 'infraxionar');
+  assert.equal(phoneticKey('excretor'), 'eskretor');
+  assert.equal(phoneticKey('exención'), 'exension');
+  assert.equal(phoneticKey('casting'), 'kastinj');
+  assert.equal(phoneticKey('pingüino'), 'pingüino');
+  // What a user might type instead.
+  assert.equal(phoneticKey('kaman'), phoneticKey('chamán'));
+  assert.equal(phoneticKey('ise'), phoneticKey('hice'));
+  assert.equal(phoneticKey('baca'), phoneticKey('vaca'));
+});
+
+test('sound-alikes fill only an empty result list', () => {
+  const db = formsDb();
+  const suggestions = searchEntries(db, 'avanico', 30, {});
+  assert.deepEqual(suggestions.map((row) => [row.lemma, row.suggestion]), [['abanico', true]]);
+  // A word that matches as written gets no suggestions.
+  assert.ok(searchEntries(db, 'abanico', 30, {}).every((row) => !row.suggestion));
+  // Filters apply to suggestions too.
+  assert.deepEqual(searchEntries(db, 'avanico', 30, { wordClass: 'verbo' }), []);
+});
+
+test('a misspelled form suggests its entry, after same-sounding lemmas', () => {
+  const results = searchEntries(formsDb(), 'ise', 30, {});
+  assert.deepEqual(results.map((row) => [row.lemma, row.form ?? null, row.suggestion]), [
+    ['hice', null, true],
+    ['hacer', 'hice', true],
+    ['hicea', null, true],
+  ]);
+});
+
+test('phrase text drops punctuation and keeps the variants', () => {
+  assert.equal(phraseSearchText('¿a qué [viene]...?'), 'a qué viene');
+  assert.deepEqual(
+    phraseRows([
+      { expresion: 'sagrado texto [texto sacro o texto sagrado]', texto: '@ sagrado texto texto sacro texto sagrado', lema: 'texto' },
+      { expresion: 'sagrado texto [texto sacro o texto sagrado]', texto: '@ x', lema: 'texto' },
+      { expresion: 'el quinto infierno', texto: '@ el quinto infierno', lema: 'infierno 1' },
+    ]).map((row) => [row.phrase, row.lemma]),
+    [['sagrado texto [texto sacro o texto sagrado]', 'texto'], ['el quinto infierno', 'infierno']],
+  );
+});
+
+test('a search of several words finds the entry of a set phrase', () => {
+  const db = formsDb();
+  db.prepare('INSERT INTO entries (id, lemma, header, types) VALUES (?, ?, ?, ?)').run(20, 'infierno', 'infierno m.', '["m"]');
+  addDerivedColumns(db);
+  assert.deepEqual(
+    writePhrasesTable(db, phraseRows([{ expresion: 'el quinto infierno', texto: '@ el quinto infierno', lema: 'infierno' }, { expresion: 'x y', lema: 'nadie' }])),
+    { rows: 2, written: 1 },
+  );
+  const results = searchEntries(db, 'quinto infierno', 30, {});
+  assert.deepEqual(results.map((row) => [row.lemma, row.phrase]), [['infierno', 'el quinto infierno']]);
+  // One word does not search phrases: "infierno" is a plain lemma search.
+  assert.ok(searchEntries(db, 'infierno', 30, {}).every((row) => !row.phrase));
+});
+
+test('an older database without the optional tables still searches', () => {
+  const db = sampleDb();
+  db.exec("ALTER TABLE entries ADD COLUMN word_classes TEXT; UPDATE entries SET word_classes = '[]'");
+  assert.deepEqual(searchEntries(db, 'aban', 30, {}).map((row) => row.lemma), ['abandonar', 'abanico']);
+  assert.deepEqual(searchEntries(db, 'zzzz', 30, {}), []);
 });

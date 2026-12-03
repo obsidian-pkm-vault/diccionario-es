@@ -7,7 +7,9 @@
 // (category, usage level, subject) live in the query string
 // (?categoria=&nivel=&materia=); a filter with an empty search lists its
 // entries alphabetically. A search also finds the entry a conjugated or
-// plural form belongs to ("hice" -> hacer).
+// plural form belongs to ("hice" -> hacer) and, for several words, the entry
+// of a set phrase ("quinto infierno" -> infierno); when nothing matches it
+// offers words that sound alike ("kaman" -> chamán).
 //
 // Keys: / focuses search · ↑/↓ move through a list · Enter opens ·
 //       Esc goes back (entry → results → empty search) · f toggles favorite.
@@ -76,7 +78,8 @@ function startApp(backend) {
                 const classes = item.classes?.length
                     ? ` <span class="word-class">${escapeHtml(item.classes.map(wordClassLabel).join(', ').toLowerCase())}</span>`
                     : '';
-                const form = item.form ? ` <span class="via-form">de «${escapeHtml(item.form)}»</span>` : '';
+                const via = item.phrase ? `en «${item.phrase}»` : item.form ? `de «${item.form}»` : '';
+                const form = via ? ` <span class="via-form">${escapeHtml(via)}</span>` : '';
                 return `<li class="word-item" role="option" id="opt-${id}${i}" data-entry-id="${item.id}" aria-selected="false">${escapeHtml(item.header || item.lemma)}${classes}${form}</li>`;
             })
             .join('');
@@ -125,16 +128,23 @@ function startApp(backend) {
         });
     }
 
-    function showResults(results) {
+    function showResults(results, query = '') {
         currentEntry = null;
         resetActive();
+        if (!results.length) {
+            searchResults.innerHTML = `<p class="no-results">No se encontraron palabras${hasFilter() ? ' con estos filtros' : ''}.</p>`;
+            return;
+        }
+        // Sound-alikes only come back when nothing matched as written.
+        if (results[0].suggestion) {
+            searchResults.innerHTML = `<p class="hint">No hay entradas para «${escapeHtml(query)}». ¿Quisiste decir…?</p>${listHtml(results, { id: 'r' })}`;
+            return;
+        }
         // Both backends return at most 30 rows; say so when the list is cut.
         const more = results.length >= 30
             ? '<p class="hint">Se muestran las 30 primeras por orden alfabético; escribe para acotar.</p>'
             : '';
-        searchResults.innerHTML = results.length
-            ? listHtml(results, { id: 'r' }) + more
-            : `<p class="no-results">No se encontraron palabras${hasFilter() ? ' con estos filtros' : ''}.</p>`;
+        searchResults.innerHTML = listHtml(results, { id: 'r' }) + more;
     }
 
     async function runSearch(query) {
@@ -142,7 +152,7 @@ function startApp(backend) {
         await backend.ready;
         const results = await backend.search(query, filters());
         // A slower earlier search must not overwrite a newer one.
-        if (seq === searchSeq && !entryIdFromHash()) showResults(results);
+        if (seq === searchSeq && !entryIdFromHash()) showResults(results, query);
     }
 
     function showListForInput() {
@@ -173,7 +183,7 @@ function startApp(backend) {
         }
         if (entryIdFromHash()) history.pushState(null, '', location.pathname + location.search);
         searchSeq++;
-        showResults(results);
+        showResults(results, target);
     }
 
     function favoriteButtonHtml(isFavorite) {
